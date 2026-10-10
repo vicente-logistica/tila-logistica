@@ -12,6 +12,6 @@ export async function GET(req: Request) {
   if (!s.ok) return s.respuesta;
   return ejecutar("mias", async () => {
     const r = await misEmpresas(supabaseServicio(), s.userId);
-    return r.ok ? responder({ status: 200, body: { ok: true, empresas: r.empresas } }) : responder({ status: r.status, body: { error: r.error } });
+    return r.ok ? responder({ status: 200, body: { ok: true, empresas: r.empresas, rol: r.rol } }) : responder({ status: r.status, body: { error: r.error } });
   });
 }

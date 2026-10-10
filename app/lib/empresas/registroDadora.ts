@@ -19,7 +19,7 @@ import { usuarioDeSesion, type ClienteDb } from "./autorizarEmpresa.ts";
  */
 
 export const LARGO_MINIMO_PASSWORD_EMPRESA = 8;
-const RE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const RE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export interface DependenciasRegistro {
   db: ClienteDb;
@@ -62,7 +62,7 @@ export function validarDatosEmpresaDadora(b: Record<string, unknown>):
   return { ok: true, datos: { cuit: cuit.cuit, razon_social, nombre_fantasia, contacto_nombre, telefono, direccion_fiscal, deposito_nombre, deposito_direccion } };
 }
 
-const esDuplicado = (e: { code?: string; message?: string } | null | undefined) =>
+export const esDuplicado = (e: { code?: string; message?: string } | null | undefined) =>
   !!e && (e.code === "23505" || /duplicate key|unique/i.test(String(e.message ?? "")));
 
 /** Crea empresa + pertenencia de titular + depósito para un usuario YA existente. Compensa si algo falla. */

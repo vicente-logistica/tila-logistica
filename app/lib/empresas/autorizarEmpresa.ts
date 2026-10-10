@@ -98,13 +98,13 @@ export interface PertenenciaResumen {
 
 /** Empresas del usuario de la sesión (solo pertenencias activas). Nunca recibe un usuario_id del navegador. */
 export async function misEmpresas(db: ClienteDb, userId: string | null):
-  Promise<{ ok: true; empresas: PertenenciaResumen[] } | { ok: false; status: 401 | 500; error: string }> {
+  Promise<{ ok: true; empresas: PertenenciaResumen[]; rol: string | null } | { ok: false; status: 401 | 500; error: string }> {
   const u = await usuarioDeSesion(db, userId);
   if (!u.ok) return u;
   const m = await db.from("empresa_miembros").select("empresa_id, usuario_id, roles, estado").eq("usuario_id", u.usuario.id).eq("estado", "activo");
   if (m.error) return { ok: false, status: 500, error: "Error interno" };
   const propias = (m.data ?? []).filter((x: { usuario_id: unknown }) => String(x.usuario_id) === u.usuario.id);
-  if (!propias.length) return { ok: true, empresas: [] };
+  if (!propias.length) return { ok: true, empresas: [], rol: u.usuario.rol };
   const ids = propias.map((x: { empresa_id: string }) => x.empresa_id);
   const e = await db.from("empresas").select("id, tipo, razon_social, estado_verificacion").in("id", ids);
   if (e.error) return { ok: false, status: 500, error: "Error interno" };
@@ -119,5 +119,5 @@ export async function misEmpresas(db: ClienteDb, userId: string | null):
       permisos: [...permisosEfectivos({ tipo: emp.tipo, estadoEmpresa: emp.estado_verificacion, estadoMiembro: "activo", roles })],
     });
   }
-  return { ok: true, empresas };
+  return { ok: true, empresas, rol: u.usuario.rol };
 }

@@ -5,6 +5,7 @@ import { supabase } from "../lib/supabase";
 import { useProtegerRuta } from "../hooks/useProtegerRuta";
 import HistorialChofer from "../components/historial-chofer";
 import BotonCerrarSesion from "../components/BotonCerrarSesion";
+import TarjetaEmpresasChofer from "../components/TarjetaEmpresasChofer";
 import MapaTILA, { ParadaMapa } from "../components/MapaTILA";
 import GestionVehiculosChofer from "../components/GestionVehiculosChofer";
 import { labelVehiculo, VehiculoRow } from "../lib/vehiculos";
@@ -1062,6 +1063,8 @@ export default function PanelChoferPage() {
                 )}
               </div>
 
+              {/* Empresa transportista (módulo de empresas; con el módulo apagado no muestra nada) */}
+              <TarjetaEmpresasChofer />
               {bloquesSoporte}
               <div className="mt-5 flex justify-center"><BotonCerrarSesion /></div>
             </section>
@@ -1200,6 +1203,8 @@ export default function PanelChoferPage() {
                 className="w-full mt-5 bg-zinc-800 border-2 border-yellow-400 hover:bg-zinc-700 text-yellow-400 font-black text-xl md:text-2xl py-5 rounded-3xl">
                 💼 MI BILLETERA
               </button>
+              {/* Empresa transportista (módulo de empresas; con el módulo apagado no muestra nada) */}
+              <TarjetaEmpresasChofer />
               {bloquesSoporte}
               <div className="mt-5 flex justify-center"><BotonCerrarSesion /></div>
               <p className="text-zinc-500 text-center mt-6">Viaje {indice + 1} de {cargasCercanas.length}</p>

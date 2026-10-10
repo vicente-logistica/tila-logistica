@@ -3,12 +3,14 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
-type Rol = "admin" | "chofer" | "cliente";
+// "empresa": cuenta que solo gestiona empresas transportistas (titular que no maneja, administrador, despachante).
+type Rol = "admin" | "chofer" | "cliente" | "empresa";
 
 const panelPorRol: Record<Rol, string> = {
   admin: "/admin",
   chofer: "/panel-chofer",
   cliente: "/panel-cliente",
+  empresa: "/empresa",
 };
 
 export function useProtegerRuta(rolRequerido: Rol) {

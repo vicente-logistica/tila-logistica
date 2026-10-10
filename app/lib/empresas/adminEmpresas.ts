@@ -1,12 +1,12 @@
 import { autorizarAdmin } from "../adminComisiones.ts";
 import { RE_UUID, type ClienteDb } from "./autorizarEmpresa.ts";
 import { validarCampos } from "./consultasEmpresa.ts";
-import { TIPOS_DOC_DADORA, type AlmacenDocumentos } from "./gestionDadora.ts";
+import { TIPOS_DOC_DADORA, TIPOS_DOC_TRANSPORTISTA, tiposDocDe, type AlmacenDocumentos } from "./gestionDadora.ts";
 
 /**
  * Verificación ADMINISTRATIVA de empresas (panel admin). Identidad: requerirSesion (sesión firmada, x-user-id ignorado);
  * autorización: autorizarAdmin (rol `admin` en la BASE, no eliminado) — la misma comprobación que la configuración de
- * comisiones. Sirve para dadoras ahora y para transportistas en la fase 4.
+ * comisiones. Sirve para dadoras y transportistas.
  *
  * Reglas:
  *   · aprobar   → solo si TODA la documentación obligatoria del tipo está cargada y APROBADA;
@@ -18,10 +18,10 @@ import { TIPOS_DOC_DADORA, type AlmacenDocumentos } from "./gestionDadora.ts";
 type Respuesta = { status: number; body: Record<string, unknown> };
 const falla = (status: number, error: string): Respuesta => ({ status, body: { error } });
 
-/** Documentación obligatoria por tipo (la de transportista se completa en la fase 4). */
+/** Documentación obligatoria por tipo: sin ella aprobada y vigente, la empresa no se aprueba. */
 export const DOCS_OBLIGATORIOS: Record<string, string[]> = {
   dadora: Object.entries(TIPOS_DOC_DADORA).filter(([, d]) => d.obligatorio).map(([k]) => k),
-  transportista: [],
+  transportista: Object.entries(TIPOS_DOC_TRANSPORTISTA).filter(([, d]) => d.obligatorio).map(([k]) => k),
 };
 
 const TRANSICIONES: Record<string, { desde: string[]; hacia: string; motivo: boolean }> = {
@@ -70,7 +70,7 @@ export async function procesarDetalleEmpresaAdmin(deps: { db: ClienteDb; almacen
   const porId = new Map((u.data ?? []).map((x: { id: string }) => [String(x.id), x]));
   const documentos = [];
   for (const x of d.data ?? []) {
-    documentos.push({ ...x, ruta_archivo: undefined, nombre: TIPOS_DOC_DADORA[x.tipo]?.nombre ?? x.tipo, url: await deps.almacen.crearUrlDescarga(x.ruta_archivo, 120) });
+    documentos.push({ ...x, ruta_archivo: undefined, nombre: tiposDocDe(e.data.tipo)[x.tipo]?.nombre ?? x.tipo, url: await deps.almacen.crearUrlDescarga(x.ruta_archivo, 120) });
   }
   return {
     status: 200,

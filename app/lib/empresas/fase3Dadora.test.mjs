@@ -340,8 +340,10 @@ test("rutas nuevas: TODAS respetan el interruptor y, salvo el registro público 
     const r = rel(p);
     assert.doesNotMatch(src, /x-user-id/, r);
     if (r.endsWith("empresas/modulo/route.ts")) continue;
-    assert.match(src, /moduloApagado\(\)/, `${r}: interruptor`);
-    if (r.endsWith("registro-dadora/route.ts")) continue;
+    // Interruptor general (dadora) o el de transportistas (fase 4, solo con TILA_MODULO_EMPRESAS=completo).
+    assert.match(src, /(moduloApagado|moduloTransportistaApagado)\(\)/, `${r}: interruptor`);
+    // Rutas públicas: altas (crean la cuenta) y la vista/alta con el token de una invitación.
+    if (/(registro-dadora|registro-transportista|invitaciones\/ver|invitaciones\/registro)\/route\.ts$/.test(r)) continue;
     for (const metodo of src.matchAll(/export async function (GET|POST|PATCH|PUT|DELETE)\([^)]*\)\s*\{([\s\S]*?)\n\}/g)) {
       const cuerpo = metodo[2];
       assert.ok(cuerpo.indexOf("sesionOResponder(req)") > -1 && cuerpo.indexOf("sesionOResponder(req)") < cuerpo.indexOf("ejecutar("), `${r} ${metodo[1]}: sesión antes de procesar`);

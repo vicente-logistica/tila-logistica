@@ -3,7 +3,8 @@ import { autorizarEmpresa, RE_UUID, type ClienteDb } from "./autorizarEmpresa.ts
 import { clienteDeEmpresa, validarCampos } from "./consultasEmpresa.ts";
 
 /**
- * Gestión de la EMPRESA DADORA por sus miembros (titular / administrador): datos, depósitos y documentación.
+ * Gestión de la EMPRESA por sus miembros (titular / administrador): datos, depósitos (dadora) y documentación (dadora y,
+ * desde la fase 4, transportista: los tipos de documento dependen del tipo de la empresa autorizada).
  * Patrón obligatorio en cada función: userId de requerirSesion → autorizarEmpresa(permiso) → clienteDeEmpresa.
  * Ningún identificador de empresa o usuario se toma del body.
  */
@@ -20,6 +21,22 @@ export const TIPOS_DOC_DADORA: Record<string, { nombre: string; obligatorio: boo
   estatuto_contrato_social: { nombre: "Estatuto o contrato social",       obligatorio: false, vence: false },
   poder_representante:     { nombre: "Poder del representante",          obligatorio: false, vence: true },
 };
+/**
+ * Documentación de una empresa TRANSPORTISTA (fase 4). Constancia de CUIT e inscripción en el RUTA (Registro Único del
+ * Transporte Automotor de cargas, CNRT) son obligatorias para aprobarla: sin aprobación no hay operaciones de transporte.
+ */
+export const TIPOS_DOC_TRANSPORTISTA: Record<string, { nombre: string; obligatorio: boolean; vence: boolean }> = {
+  constancia_cuit:              { nombre: "Constancia de inscripción (CUIT)",              obligatorio: true,  vence: false },
+  inscripcion_ruta:             { nombre: "Inscripción en el RUTA (CNRT)",                 obligatorio: true,  vence: true },
+  estatuto_contrato_social:     { nombre: "Estatuto o contrato social",                    obligatorio: false, vence: false },
+  poder_representante:          { nombre: "Poder del representante",                       obligatorio: false, vence: true },
+  seguro_responsabilidad_civil: { nombre: "Seguro de responsabilidad civil de la empresa", obligatorio: false, vence: true },
+};
+
+/** Tipos de documento según el tipo de empresa (el tipo sale SIEMPRE de la empresa autorizada, nunca del navegador). */
+export function tiposDocDe(tipo: string): Record<string, { nombre: string; obligatorio: boolean; vence: boolean }> {
+  return tipo === "transportista" ? TIPOS_DOC_TRANSPORTISTA : tipo === "dadora" ? TIPOS_DOC_DADORA : {};
+}
 export const EXTENSIONES_DOC = ["pdf", "jpg", "jpeg", "png", "webp"] as const;
 export const BUCKET_DOC_EMPRESAS = "documentacion-empresas";
 
@@ -30,7 +47,7 @@ export interface AlmacenDocumentos {
   crearUrlDescarga(ruta: string, segundos: number): Promise<string | null>;
 }
 
-const CAMPOS_EMPRESA_PUBLICOS = "id, tipo, cuit, razon_social, nombre_fantasia, direccion_fiscal, contacto_nombre, contacto_telefono, contacto_email, estado_verificacion, motivo_verificacion, verificada_at, created_at";
+const CAMPOS_EMPRESA_PUBLICOS = "id, tipo, cuit, razon_social, nombre_fantasia, direccion_fiscal, contacto_nombre, contacto_telefono, contacto_email, estado_verificacion, motivo_verificacion, verificada_at, politica_aceptacion, created_at";
 
 // ── Datos de la empresa ────────────────────────────────────────────────────────────────────────────────────────────────
 export async function procesarVerEmpresa(db: ClienteDb, userId: string | null, empresaId: unknown): Promise<Respuesta> {
@@ -48,14 +65,24 @@ export async function procesarVerEmpresa(db: ClienteDb, userId: string | null, e
 
 const CAMPOS_EDITABLES = ["razon_social", "nombre_fantasia", "direccion_fiscal", "contacto_nombre", "contacto_telefono", "contacto_email"] as const;
 
-/** Edita datos. El CUIT NO se edita. Cambiar la razón social de una empresa aprobada la vuelve a `pendiente`. */
+/**
+ * Edita datos. El CUIT NO se edita. Cambiar la razón social de una empresa aprobada la vuelve a `pendiente`.
+ * `politica_aceptacion` (quién acepta cargas: chofer / despachante / ambos) solo existe para transportistas y exige el
+ * permiso `configurar_politica` (titular).
+ */
 export async function procesarEditarEmpresa(db: ClienteDb, userId: string | null, empresaId: unknown, body: unknown): Promise<Respuesta> {
   const a = await autorizarEmpresa(db, userId, empresaId, "editar_empresa");
   if (!a.ok) return falla(a.status, a.error);
   if (body && typeof body === "object" && "cuit" in (body as object)) return falla(400, "El CUIT no se puede modificar. Contactá a soporte.");
-  const v = validarCampos(body, CAMPOS_EDITABLES);
+  const v = validarCampos(body, [...CAMPOS_EDITABLES, "politica_aceptacion"]);
   if (!v.ok) return falla(400, v.error);
   const cambios: Record<string, unknown> = {};
+  if ("politica_aceptacion" in v.datos) {
+    if (a.empresa.tipo !== "transportista") return falla(400, "La política de aceptación solo aplica a empresas transportistas.");
+    if (!a.permisos.has("configurar_politica")) return falla(403, "Solo el titular puede cambiar quién acepta cargas.");
+    if (!["chofer", "despachante", "ambos"].includes(String(v.datos.politica_aceptacion))) return falla(400, "Política inválida (chofer, despachante o ambos).");
+    cambios.politica_aceptacion = v.datos.politica_aceptacion;
+  }
   for (const k of CAMPOS_EDITABLES) {
     if (!(k in v.datos)) continue;
     const t = texto(v.datos[k]);
@@ -143,7 +170,7 @@ export async function procesarSolicitarSubida(deps: { db: ClienteDb; almacen: Al
   const v = validarCampos(body, ["tipo", "extension"]);
   if (!v.ok) return falla(400, v.error);
   const tipo = texto(v.datos.tipo);
-  if (!TIPOS_DOC_DADORA[tipo] || a.empresa.tipo !== "dadora") return falla(400, "Tipo de documento inválido.");
+  if (!tiposDocDe(a.empresa.tipo)[tipo]) return falla(400, "Tipo de documento inválido.");
   const ext = texto(v.datos.extension).toLowerCase();
   if (!(EXTENSIONES_DOC as readonly string[]).includes(ext)) return falla(400, `Formato no admitido (${EXTENSIONES_DOC.join(", ")}).`);
   // La ruta la arma el servidor: carpeta de ESTA empresa + nombre aleatorio (no adivinable).
@@ -159,8 +186,8 @@ export async function procesarConfirmarDocumento(deps: { db: ClienteDb; almacen:
   const v = validarCampos(body, ["tipo", "ruta", "vencimiento"]);
   if (!v.ok) return falla(400, v.error);
   const tipo = texto(v.datos.tipo);
-  const def = TIPOS_DOC_DADORA[tipo];
-  if (!def || a.empresa.tipo !== "dadora") return falla(400, "Tipo de documento inválido.");
+  const def = tiposDocDe(a.empresa.tipo)[tipo];
+  if (!def) return falla(400, "Tipo de documento inválido.");
   const ruta = texto(v.datos.ruta);
   // La ruta tiene que ser de ESTA empresa y de ESTE tipo (no se puede "reclamar" un archivo ajeno).
   if (!RE_RUTA_DOC.test(ruta) || !ruta.startsWith(`${a.empresa.id}/${tipo}/`)) return falla(400, "Ruta de archivo inválida.");
@@ -188,11 +215,12 @@ export async function procesarListarDocumentos(deps: { db: ClienteDb; almacen: A
   if (!a.ok) return falla(a.status, a.error);
   const r = await clienteDeEmpresa(deps.db, a.empresa).select("documentacion_empresa", "id, tipo, ruta_archivo, vencimiento, estado_validacion, motivo_rechazo, validado_at");
   if (r.error) return falla(500, "Error interno");
+  const tipos = tiposDocDe(a.empresa.tipo);
   const documentos = [];
   for (const d of r.data ?? []) {
     const url = await deps.almacen.crearUrlDescarga(d.ruta_archivo, 60);
-    documentos.push({ id: d.id, tipo: d.tipo, nombre: TIPOS_DOC_DADORA[d.tipo]?.nombre ?? d.tipo, vencimiento: d.vencimiento,
+    documentos.push({ id: d.id, tipo: d.tipo, nombre: tipos[d.tipo]?.nombre ?? d.tipo, vencimiento: d.vencimiento,
       estado_validacion: d.estado_validacion, motivo_rechazo: d.motivo_rechazo, validado_at: d.validado_at, url });
   }
-  return { status: 200, body: { ok: true, tipos: TIPOS_DOC_DADORA, documentos } };
+  return { status: 200, body: { ok: true, tipos, documentos } };
 }

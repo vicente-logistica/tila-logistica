@@ -35,6 +35,7 @@ export default function LoginPage() {
       if (rol === "cliente")      router.replace("/panel-cliente");
       else if (rol === "chofer")  router.replace("/panel-chofer");
       else if (rol === "admin")   router.replace("/admin");
+      else if (rol === "empresa") router.replace("/empresa"); // cuenta de empresa transportista (módulo de empresas)
       else alert("Rol inválido");
 
     } catch {

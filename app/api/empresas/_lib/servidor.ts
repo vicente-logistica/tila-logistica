@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { requerirSesion } from "../../../lib/auth/requerirSesion";
-import { dadoraHabilitada } from "../../../lib/empresas/modulo";
+import { dadoraHabilitada, transportistaHabilitada } from "../../../lib/empresas/modulo";
 import { ErrorAislamiento } from "../../../lib/empresas/consultasEmpresa";
 import { BUCKET_DOC_EMPRESAS, type AlmacenDocumentos } from "../../../lib/empresas/gestionDadora";
 
@@ -31,6 +31,11 @@ export const noDisponible = () => responder({ status: 404, body: { error: "No en
 /** Módulo apagado → 404 (como si la ruta no existiera). */
 export function moduloApagado(): NextResponse | null {
   return dadoraHabilitada() ? null : noDisponible();
+}
+
+/** Rutas de EMPRESAS TRANSPORTISTAS (fase 4): solo con TILA_MODULO_EMPRESAS=completo; si no, 404. */
+export function moduloTransportistaApagado(): NextResponse | null {
+  return transportistaHabilitada() ? null : noDisponible();
 }
 
 export function sesionOResponder(req: Request): { ok: true; userId: string } | { ok: false; respuesta: NextResponse } {

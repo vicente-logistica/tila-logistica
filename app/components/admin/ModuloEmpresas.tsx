@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 /**
- * Panel admin → Empresas: verificación de empresas (dadoras ahora; transportistas en la fase 4).
+ * Panel admin → Empresas: verificación de empresas dadoras y transportistas.
  * Usa /api/admin/empresas/* con la sesión firmada; el servidor exige rol admin en la base. Si el módulo de empresas
  * está apagado, las rutas responden 404 y acá se muestra "no disponible".
  */

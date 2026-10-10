@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 /**
  * Estado del módulo de empresas y empresas del usuario (pertenencias activas), leído del SERVIDOR con la sesión
  * firmada (cookie). Si el módulo está apagado (404) o no hay sesión segura (401), devuelve vacío y las pantallas se
- * comportan exactamente como antes.
+ * comportan exactamente como antes. `rol` es el rol de la cuenta según el servidor (cliente, chofer, empresa).
  */
 export interface EmpresaDelUsuario {
   empresa_id: string;
@@ -31,21 +31,21 @@ export function useModuloEmpresas() {
   return modulo;
 }
 
-async function pedirMisEmpresas(): Promise<{ empresas: EmpresaDelUsuario[]; estado: EstadoCarga }> {
+async function pedirMisEmpresas(): Promise<{ empresas: EmpresaDelUsuario[]; estado: EstadoCarga; rol?: string | null }> {
   try {
     const r = await fetch("/api/empresas/mias", { cache: "no-store", credentials: "same-origin" });
     if (r.status === 404) return { empresas: [], estado: "apagado" };
     if (r.status === 401) return { empresas: [], estado: "sin_sesion" };
     const d = await r.json().catch(() => null);
     if (!r.ok || !d?.ok) return { empresas: [], estado: "error" };
-    return { empresas: Array.isArray(d.empresas) ? d.empresas : [], estado: "ok" };
+    return { empresas: Array.isArray(d.empresas) ? d.empresas : [], estado: "ok", rol: typeof d.rol === "string" ? d.rol : null };
   } catch {
     return { empresas: [], estado: "error" };
   }
 }
 
 export function useMisEmpresas(activo = true) {
-  const [datos, setDatos] = useState<{ empresas: EmpresaDelUsuario[]; estado: EstadoCarga }>({ empresas: [], estado: "cargando" });
+  const [datos, setDatos] = useState<{ empresas: EmpresaDelUsuario[]; estado: EstadoCarga; rol?: string | null }>({ empresas: [], estado: "cargando" });
   const [version, setVersion] = useState(0);
 
   useEffect(() => {
@@ -56,5 +56,5 @@ export function useMisEmpresas(activo = true) {
   }, [activo, version]);
 
   const recargar = useCallback(async () => { setVersion((v) => v + 1); }, []);
-  return activo ? { ...datos, recargar } : { empresas: [] as EmpresaDelUsuario[], estado: "apagado" as EstadoCarga, recargar };
+  return activo ? { ...datos, recargar } : { empresas: [] as EmpresaDelUsuario[], estado: "apagado" as EstadoCarga, rol: null, recargar };
 }

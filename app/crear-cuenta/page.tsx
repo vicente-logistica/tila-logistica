@@ -5,7 +5,7 @@ import { useModuloEmpresas } from "../hooks/useMisEmpresas";
 
 export default function CrearCuentaPage() {
   // Con el módulo de empresas apagado la pantalla es idéntica a la de siempre.
-  const { dadora } = useModuloEmpresas();
+  const { dadora, transportista } = useModuloEmpresas();
   return (
     <main className="min-h-screen bg-black text-white flex flex-col items-center justify-center px-4 py-8 overflow-hidden">
       <section className="w-full max-w-3xl flex flex-col items-center text-center">
@@ -46,6 +46,15 @@ export default function CrearCuentaPage() {
           >
             REGISTRARME COMO CHOFER
           </Link>
+
+          {transportista && (
+            <Link
+              href="/registro-transportista"
+              className="block w-full bg-zinc-900 border-2 border-yellow-400 hover:bg-zinc-800 text-yellow-400 text-center font-black text-2xl py-5 rounded-3xl transition hover:scale-105"
+            >
+              EMPRESA TRANSPORTISTA
+            </Link>
+          )}
         </div>
 
         <div className="flex flex-wrap justify-center gap-4 mt-10 text-xs text-zinc-600">
