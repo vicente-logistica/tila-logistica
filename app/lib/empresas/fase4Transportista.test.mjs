@@ -505,8 +505,11 @@ test("compatibilidad: login y guarda de rutas conservan cliente/chofer/admin y s
   assert.match(login, /rol === "empresa"\) router\.replace\("\/empresa"\)/);
   const guarda = readFileSync(join(RAIZ, "app/hooks/useProtegerRuta.ts"), "utf8");
   assert.match(guarda, /admin: "\/admin",\s+chofer: "\/panel-chofer",\s+cliente: "\/panel-cliente",\s+empresa: "\/empresa"/);
-  // El login (API) no cambió: la cuenta `empresa` no tiene validaciones especiales ni puede pasar por chofer.
-  assert.doesNotMatch(readFileSync(join(RAIZ, "app/api/auth/login/route.ts"), "utf8"), /empresa/);
+  // El login (API) solo suma el bloqueo de la cuenta `empresa` suspendida/rechazada (pre-fase 5); nada más la menciona.
+  const loginApi = readFileSync(join(RAIZ, "app/api/auth/login/route.ts"), "utf8");
+  const bloqueEmpresa = /\/\/ Cuenta de empresa[^\n]*\n\s*if \(usuario\.rol === "empresa"\) \{[\s\S]*?status: 403 \}\s*\);\s*\}\s*\}/;
+  assert.match(loginApi, bloqueEmpresa);
+  assert.doesNotMatch(loginApi.replace(bloqueEmpresa, ""), /empresa/);
 });
 
 test("compatibilidad: el chofer independiente no cambia (panel solo suma una tarjeta; rutas de viajes intactas)", () => {

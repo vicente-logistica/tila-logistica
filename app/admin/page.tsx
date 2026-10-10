@@ -195,6 +195,7 @@ const TarjetaUsuario = ({
           <span className={`px-2 py-1 rounded-lg text-xs font-black ${
             usuario.rol === "admin" ? "bg-purple-600 text-white" :
             usuario.rol === "chofer" ? "bg-blue-600 text-white" :
+            usuario.rol === "empresa" ? "bg-teal-600 text-white" :
             "bg-zinc-600 text-white"
           }`}>{usuario.rol?.toUpperCase()}</span>
           <span className={`px-2 py-1 rounded-lg text-xs font-black ${colorAprobacion(usuario.estado_aprobacion || "pendiente")}`}>
@@ -281,6 +282,13 @@ const TarjetaUsuario = ({
               )}
             </>;
           })()}
+
+          {/* Cuenta de empresa transportista (solo gestiona empresas): suspender corta login y panel /empresa */}
+          {usuario.rol === "empresa" && (usuario.estado_aprobacion === "suspendido" || usuario.estado_aprobacion === "rechazado" ? (
+            <button onClick={() => onActualizar(usuario.id, "estado_aprobacion", "aprobado")} className="bg-green-700 text-white font-black py-2 rounded-xl text-xs col-span-2">🔄 Reactivar cuenta de empresa</button>
+          ) : (
+            <button onClick={() => onActualizar(usuario.id, "estado_aprobacion", "suspendido")} className="bg-orange-600 text-white font-black py-2 rounded-xl text-xs col-span-2">⛔ Suspender cuenta de empresa</button>
+          ))}
 
           {/* Estado documental — independiente del estado de cuenta */}
           <div className="col-span-2 border-t border-zinc-800 pt-2 mt-1">
@@ -1707,6 +1715,7 @@ export default function AdminPage() {
             <option value="todos">Todos los roles</option>
             <option value="cliente">Clientes</option>
             <option value="chofer">Choferes</option>
+            <option value="empresa">Empresas (cuentas)</option>
             <option value="admin">Admins</option>
           </select>
           <button onClick={() => setMostrarEliminados(!mostrarEliminados)}

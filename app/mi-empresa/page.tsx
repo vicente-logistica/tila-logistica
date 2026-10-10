@@ -56,6 +56,8 @@ export default function MiEmpresaPage() {
           <p className="text-zinc-400">La gestión de empresas todavía no está disponible.</p>
         ) : estado === "sin_sesion" ? (
           <p className="text-zinc-400">Por seguridad, cerrá sesión y volvé a ingresar para gestionar tu empresa.</p>
+        ) : estado === "cuenta_suspendida" ? (
+          <p className="text-red-400">Tu cuenta está suspendida. Contactá a TILA para reactivarla.</p>
         ) : estado === "cargando" ? (
           <p className="text-zinc-500 animate-pulse">Cargando…</p>
         ) : dadora ? (

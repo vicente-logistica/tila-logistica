@@ -118,6 +118,17 @@ export async function POST(req: Request) {
       }
     }
 
+    // Cuenta de empresa (módulo de empresas): suspendida o rechazada por TILA → sin acceso. Cliente y chofer, sin cambios.
+    if (usuario.rol === "empresa") {
+      const aprobacion = usuario.estado_aprobacion || "pendiente";
+      if (aprobacion === "suspendido" || aprobacion === "rechazado") {
+        return NextResponse.json(
+          { error: "Tu cuenta de empresa está suspendida. Contactá al administrador para reactivarla." },
+          { status: 403 }
+        );
+      }
+    }
+
     // ── 4. Construir respuesta segura (sin campos sensibles) ──────────────────
     const usuarioSeguro = Object.fromEntries(
       Object.entries(usuario).filter(([k]) => !CAMPOS_SENSIBLES.includes(k))

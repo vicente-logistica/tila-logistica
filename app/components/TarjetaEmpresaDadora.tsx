@@ -13,7 +13,7 @@ const ETIQUETA: Record<string, string> = { pendiente: "En verificación", aproba
 export default function TarjetaEmpresaDadora() {
   const modulo = useModuloEmpresas();
   const { empresas, estado } = useMisEmpresas(modulo.dadora);
-  if (!modulo.dadora || estado === "cargando" || estado === "apagado" || estado === "error") return null;
+  if (!modulo.dadora || estado === "cargando" || estado === "apagado" || estado === "error" || estado === "cuenta_suspendida") return null;
   const dadora = empresas.find((e) => e.tipo === "dadora");
   if (estado === "sin_sesion") {
     return <p className="text-zinc-500 text-xs mb-5">Para gestionar tu empresa, cerrá sesión y volvé a ingresar.</p>;

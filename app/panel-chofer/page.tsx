@@ -8,6 +8,7 @@ import BotonCerrarSesion from "../components/BotonCerrarSesion";
 import TarjetaEmpresasChofer from "../components/TarjetaEmpresasChofer";
 import MapaTILA, { ParadaMapa } from "../components/MapaTILA";
 import GestionVehiculosChofer from "../components/GestionVehiculosChofer";
+import { leerVehiculoActivo } from "../lib/vehiculosCliente";
 import { labelVehiculo, VehiculoRow } from "../lib/vehiculos";
 import { evaluarChoferOnline } from "../lib/validacion-chofer";
 import { useCargasCercanas } from "../hooks/useCargasCercanas";
@@ -287,7 +288,8 @@ export default function PanelChoferPage() {
     });
 
     if (activoId) {
-      const { data: vehiculo } = await supabase.from("vehiculos").select("*").eq("id", activoId).single();
+      // Por el servidor con sesión firmada; solo un vehículo propio (cierre de la lectura anon de `vehiculos`).
+      const vehiculo = await leerVehiculoActivo(usuario.id, activoId);
       console.log("DEBUG_VEHICULO_TABLA_RESPUESTA", vehiculo ? { id: vehiculo.id, tipo_vehiculo: vehiculo.tipo_vehiculo, activo: vehiculo.activo } : { vehiculo: null });
       if (vehiculo) {
         setVehiculoActivo(vehiculo);

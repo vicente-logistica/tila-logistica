@@ -12,6 +12,7 @@ import TarjetaEmpresaDadora from "../components/TarjetaEmpresaDadora";
 import { markChatMessagesAsKnown, notifyChatMessage } from "../utils/chatSound";
 import { registrarBackButtonInterceptor } from "../utils/backButtonInterceptor";
 import { labelVehiculo, VehiculoRow } from "../lib/vehiculos";
+import { leerVehiculosDeMisViajes, type VehiculoResumen } from "../lib/vehiculosCliente";
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 type ParadaMapa = {
@@ -436,6 +437,8 @@ export default function PanelClientePage() {
   const silenciarAlertasRef        = useRef(false);
   // IDs de viajes activos en ref para callbacks (evita stale + evita re-subscribe)
   const viajesActivosIdsRef    = useRef<Set<string>>(new Set());
+  // Vehículos de los choferes ya pedidos al servidor (clave = ids de vehículos activos); evita pedirlos cada 5 s.
+  const vehiculosCacheRef = useRef<{ clave: string; vehiculos: VehiculoResumen[] } | null>(null);
   // Corte por viaje: server_now del primer fetch exitoso de /api/chat/mensajes
   // para ese viaje. Se fija una sola vez (gateado por baselineHechoRef) y nunca
   // se vuelve a modificar — todo mensaje con created_at posterior es candidato a sonar.
@@ -581,10 +584,14 @@ export default function PanelClientePage() {
 
         const vehiculoIds = [...new Set(dc.filter(c => c.vehiculo_activo_id).map(c => c.vehiculo_activo_id))];
         if (vehiculoIds.length > 0) {
-          const { data: vehiculos } = await supabase
-            .from("vehiculos")
-            .select("id, marca, modelo, patente, tipo_vehiculo, anio")
-            .in("id", vehiculoIds);
+          // Por el servidor con sesión firmada (cierre de la lectura anon de `vehiculos`). El panel refresca cada 5 s:
+          // solo se vuelve a pedir cuando cambia el conjunto de vehículos activos de sus choferes.
+          const clave = vehiculoIds.map(String).sort().join(",");
+          let vehiculos = vehiculosCacheRef.current?.clave === clave ? vehiculosCacheRef.current.vehiculos : null;
+          if (!vehiculos) {
+            vehiculos = await leerVehiculosDeMisViajes(String(usuario.id), vehiculoIds);
+            if (vehiculos) vehiculosCacheRef.current = { clave, vehiculos };
+          }
           if (vehiculos) {
             const vMap: Record<string, Partial<VehiculoRow>> = {};
             todos.forEach(v => {

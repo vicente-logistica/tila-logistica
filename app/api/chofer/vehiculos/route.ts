@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { resolverUsuario } from "../../../lib/auth/sesion";
+import { requerirSesion } from "../../../lib/auth/requerirSesion";
+import { procesarMisVehiculos } from "../../../lib/vehiculosServidor";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,6 +14,22 @@ if (!_url)     throw new Error("Falta SUPABASE_URL (chofer/vehiculos)");
 if (!_roleKey) throw new Error("Falta SUPABASE_SERVICE_ROLE_KEY (chofer/vehiculos)");
 
 const supabaseAdmin = createClient(_url, _roleKey);
+
+/**
+ * GET — vehículos del chofer de la SESIÓN FIRMADA (reemplaza la lectura anon R14/R15; ver lib/vehiculosServidor.ts).
+ * Sesión estricta: el header x-user-id se ignora. Sin sesión → 401 y el navegador usa su lectura de transición.
+ */
+export async function GET(req: Request) {
+  const s = requerirSesion(req);
+  if (!s.ok) return NextResponse.json(s.body, { status: s.status });
+  try {
+    const r = await procesarMisVehiculos(supabaseAdmin, s.userId);
+    return NextResponse.json(r.body, { status: r.status, headers: { "Cache-Control": "no-store" } });
+  } catch (e) {
+    console.error("[chofer/vehiculos GET] error:", e instanceof Error ? e.message : e);
+    return NextResponse.json({ error: "Error interno" }, { status: 500 });
+  }
+}
 
 export async function POST(req: Request) {
   // ── 1. Verificar caller ────────────────────────────────────────────────────

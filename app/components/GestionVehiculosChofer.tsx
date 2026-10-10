@@ -12,6 +12,7 @@ import {
   subirDocChofer,
 } from "../lib/vehiculos";
 import { evaluarChoferOnline, hoyIso } from "../lib/validacion-chofer";
+import { leerMisVehiculos } from "../lib/vehiculosCliente";
 
 interface Props {
   choferId: string;
@@ -44,11 +45,13 @@ export default function GestionVehiculosChofer({ choferId, categoriaLegal, onAct
   const cargar = useCallback(async () => {
     if (!choferId) return;
     setCargando(true);
-    const [{ data: lista }, { data: perfil }, { data: docs }] = await Promise.all([
-      supabase.from("vehiculos").select("*").eq("chofer_id", choferId).order("created_at", { ascending: true }),
+    // Vehículos por el servidor con sesión firmada (cierre de la lectura anon de `vehiculos`).
+    const [mios, { data: perfil }, { data: docs }] = await Promise.all([
+      leerMisVehiculos(choferId),
       supabase.from("usuarios").select("vehiculo_activo_id").eq("id", choferId).single(),
       supabase.from("documentacion_chofer").select("tipo, url").eq("chofer_id", choferId),
     ]);
+    const lista = mios?.vehiculos;
     setVehiculos(lista || []);
     setVehiculoActivoId(perfil?.vehiculo_activo_id ?? lista?.[0]?.id ?? null);
     const mapa: Record<string, string> = {};

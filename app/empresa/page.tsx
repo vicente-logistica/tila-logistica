@@ -53,6 +53,8 @@ export default function PanelEmpresaPage() {
           <p className="text-zinc-400">La gestión de empresas transportistas todavía no está disponible.</p>
         ) : estado === "sin_sesion" ? (
           <p className="text-zinc-400">Por seguridad, <Link href="/login" className="text-yellow-400 hover:underline">ingresá</Link> de nuevo para gestionar tu empresa.</p>
+        ) : estado === "cuenta_suspendida" ? (
+          <p className="text-red-400">Tu cuenta está suspendida. Contactá a TILA para reactivarla.</p>
         ) : estado === "cargando" ? (
           <p className="text-zinc-500 animate-pulse">Cargando…</p>
         ) : estado === "error" ? (

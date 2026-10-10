@@ -114,8 +114,9 @@ Páginas nuevas: `/registro-transportista`, `/empresa`, `/empresa/invitacion`.
    invitaciones solo se probaron con la base falsa. Validar en staging con errores concurrentes (dos aceptaciones del mismo
    token, dos registros con el mismo CUIT/email, fallo de red a mitad de la compensación). Alternativa si hay huecos: función
    SQL transaccional (requiere migración).
-3. **Cuentas `empresa` en el panel admin**: no aparecen en las listas de clientes ni choferes (solo en el detalle de cada
-   empresa). Antes de activar, decidir si el admin necesita verlas, suspenderlas o eliminarlas desde "Usuarios".
+3. ~~**Cuentas `empresa` en el panel admin**~~ — **resuelto en la revisión pre-fase 5** (`docs/seguridad/04-VEHICULOS-SERVIDOR.md`
+   §4): filtro y acciones de suspender/reactivar en "Usuarios"; una cuenta suspendida o rechazada no inicia sesión ni gestiona
+   empresas aunque tenga una cookie vigente.
 4. **Invitaciones sin envío automático**: TILA no envía emails; el titular comparte el enlace (copiar / WhatsApp). El enlace
    da acceso a aceptar solo a la persona con ese email o DNI, pero conviene compartirlo por un canal privado.
 5. **Después de iniciar sesión** la persona invitada debe volver a abrir el enlace (el login no conserva el destino).
@@ -124,5 +125,6 @@ Páginas nuevas: `/registro-transportista`, `/empresa`, `/empresa/invitacion`.
 7. Un chofer pendiente de aprobación no puede iniciar sesión (regla actual del login), así que no puede aceptar invitaciones
    ni registrar su empresa hasta que TILA lo apruebe. Es coherente con la verificación obligatoria; queda documentado.
 8. **BLOQUEANTE (sigue vigente):** antes de habilitar vehículos de empresa (fase 5), cerrar la lectura anónima de vehículos
-   (`vehiculos_select_anon`). Esta fase no crea vehículos, viajes ni contextos de conducción de empresa (lo verifica un test).
+   (`vehiculos_select_anon`). Las lecturas del navegador ya están migradas al servidor (local); falta desplegar y aplicar el
+   cierre: ver `docs/seguridad/04-VEHICULOS-SERVIDOR.md` §5. Esta fase no crea vehículos, viajes ni contextos de conducción de empresa (lo verifica un test).
 9. Viajes simultáneos: sin cambios; los controles de concurrencia, vehículo, horarios y estados se diseñan antes de la fase 6.

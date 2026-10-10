@@ -33,15 +33,24 @@ export type Autorizacion =
 
 const NO_ENCONTRADA = { ok: false as const, status: 404 as const, error: "Empresa no encontrada" };
 
-/** Usuario de la sesión: debe existir y no estar eliminado. */
+/**
+ * Cuentas que TILA dio de baja: con la cuenta suspendida o rechazada no se gestiona ninguna empresa, aunque la cookie de
+ * sesión (90 días) siga vigente. `pendiente` NO bloquea: es el valor por defecto de clientes y cuentas `empresa`.
+ */
+export const ESTADOS_CUENTA_BLOQUEADOS = ["suspendido", "rechazado"];
+
+/** Usuario de la sesión: debe existir, no estar eliminado y no tener la cuenta suspendida ni rechazada. */
 export async function usuarioDeSesion(db: ClienteDb, userId: string | null):
   Promise<{ ok: true; usuario: { id: string; rol: string | null; estado_aprobacion: string | null; vehiculo_activo_id: number | null } }
-  | { ok: false; status: 401 | 500; error: string }> {
+  | { ok: false; status: 401 | 403 | 500; error: string }> {
   if (!userId || !RE_UUID.test(userId)) return { ok: false, status: 401, error: "No autorizado" };
   const { data, error } = await db.from("usuarios")
     .select("id, rol, eliminado, estado_aprobacion, vehiculo_activo_id").eq("id", userId).maybeSingle();
   if (error) return { ok: false, status: 500, error: "Error interno" };
   if (!data || data.eliminado || String(data.id) !== userId) return { ok: false, status: 401, error: "No autorizado" };
+  if (ESTADOS_CUENTA_BLOQUEADOS.includes(String(data.estado_aprobacion))) {
+    return { ok: false, status: 403, error: "Tu cuenta está suspendida. Contactá a TILA." };
+  }
   return { ok: true, usuario: { id: data.id, rol: data.rol ?? null, estado_aprobacion: data.estado_aprobacion ?? null, vehiculo_activo_id: data.vehiculo_activo_id ?? null } };
 }
 
@@ -98,7 +107,7 @@ export interface PertenenciaResumen {
 
 /** Empresas del usuario de la sesión (solo pertenencias activas). Nunca recibe un usuario_id del navegador. */
 export async function misEmpresas(db: ClienteDb, userId: string | null):
-  Promise<{ ok: true; empresas: PertenenciaResumen[]; rol: string | null } | { ok: false; status: 401 | 500; error: string }> {
+  Promise<{ ok: true; empresas: PertenenciaResumen[]; rol: string | null } | { ok: false; status: 401 | 403 | 500; error: string }> {
   const u = await usuarioDeSesion(db, userId);
   if (!u.ok) return u;
   const m = await db.from("empresa_miembros").select("empresa_id, usuario_id, roles, estado").eq("usuario_id", u.usuario.id).eq("estado", "activo");

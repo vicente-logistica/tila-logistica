@@ -16,7 +16,8 @@ export interface EmpresaDelUsuario {
   permisos: string[];
 }
 
-type EstadoCarga = "cargando" | "ok" | "apagado" | "sin_sesion" | "error";
+// cuenta_suspendida: TILA suspendió o rechazó la cuenta (403): no gestiona empresas.
+type EstadoCarga = "cargando" | "ok" | "apagado" | "sin_sesion" | "cuenta_suspendida" | "error";
 
 export function useModuloEmpresas() {
   const [modulo, setModulo] = useState<{ dadora: boolean; transportista: boolean }>({ dadora: false, transportista: false });
@@ -36,6 +37,7 @@ async function pedirMisEmpresas(): Promise<{ empresas: EmpresaDelUsuario[]; esta
     const r = await fetch("/api/empresas/mias", { cache: "no-store", credentials: "same-origin" });
     if (r.status === 404) return { empresas: [], estado: "apagado" };
     if (r.status === 401) return { empresas: [], estado: "sin_sesion" };
+    if (r.status === 403) return { empresas: [], estado: "cuenta_suspendida" };
     const d = await r.json().catch(() => null);
     if (!r.ok || !d?.ok) return { empresas: [], estado: "error" };
     return { empresas: Array.isArray(d.empresas) ? d.empresas : [], estado: "ok", rol: typeof d.rol === "string" ? d.rol : null };
