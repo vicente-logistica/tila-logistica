@@ -13,6 +13,7 @@ import { markChatMessagesAsKnown, notifyChatMessage } from "../utils/chatSound";
 import { registrarBackButtonInterceptor } from "../utils/backButtonInterceptor";
 import { labelVehiculo, VehiculoRow } from "../lib/vehiculos";
 import { leerVehiculosDeMisViajes, type VehiculoResumen } from "../lib/vehiculosCliente";
+import AvisoSesionVencida from "../components/AvisoSesionVencida";
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 type ParadaMapa = {
@@ -589,7 +590,7 @@ export default function PanelClientePage() {
           const clave = vehiculoIds.map(String).sort().join(",");
           let vehiculos = vehiculosCacheRef.current?.clave === clave ? vehiculosCacheRef.current.vehiculos : null;
           if (!vehiculos) {
-            vehiculos = await leerVehiculosDeMisViajes(String(usuario.id), vehiculoIds);
+            vehiculos = await leerVehiculosDeMisViajes(String(usuario.id));
             if (vehiculos) vehiculosCacheRef.current = { clave, vehiculos };
           }
           if (vehiculos) {
@@ -780,6 +781,7 @@ export default function PanelClientePage() {
     /* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */
     <main className="min-h-screen bg-black text-white p-4 pb-10"
       onClick={desbloquearAudios} onTouchStart={desbloquearAudios}>
+      <AvisoSesionVencida />
       {/* Audio — elemento oculto necesario para unlock en iOS/Safari */}
       <audio ref={audioRef} src="/sounds/alerta-viaje.mp3" preload="auto" />
 

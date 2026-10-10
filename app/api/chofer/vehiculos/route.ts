@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { resolverUsuario } from "../../../lib/auth/sesion";
 import { requerirSesion } from "../../../lib/auth/requerirSesion";
 import { procesarMisVehiculos } from "../../../lib/vehiculosServidor";
+import { almacenSupabase, baseStorage } from "../../../lib/almacenSupabase";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,13 +18,13 @@ const supabaseAdmin = createClient(_url, _roleKey);
 
 /**
  * GET — vehículos del chofer de la SESIÓN FIRMADA (reemplaza la lectura anon R14/R15; ver lib/vehiculosServidor.ts).
- * Sesión estricta: el header x-user-id se ignora. Sin sesión → 401 y el navegador usa su lectura de transición.
+ * Sesión estricta: el header x-user-id se ignora. Sin sesión o con sesión inválida → 401, nunca datos. Documentos con URLs firmadas.
  */
 export async function GET(req: Request) {
   const s = requerirSesion(req);
   if (!s.ok) return NextResponse.json(s.body, { status: s.status });
   try {
-    const r = await procesarMisVehiculos(supabaseAdmin, s.userId);
+    const r = await procesarMisVehiculos(supabaseAdmin, s.userId, { almacen: almacenSupabase(supabaseAdmin), base: baseStorage() });
     return NextResponse.json(r.body, { status: r.status, headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     console.error("[chofer/vehiculos GET] error:", e instanceof Error ? e.message : e);

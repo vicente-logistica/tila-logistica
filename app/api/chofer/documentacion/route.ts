@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { resolverUsuario } from "../../../lib/auth/sesion";
+import { requerirSesion } from "../../../lib/auth/requerirSesion";
+import { procesarMiDocumentacion } from "../../../lib/archivosPrivados";
+import { almacenSupabase, baseStorage } from "../../../lib/almacenSupabase";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -54,6 +57,22 @@ function urlPertenecaAlChofer(url: string, choferId: string): boolean {
     return true;
   } catch {
     return false;
+  }
+}
+
+/**
+ * GET — documentación del chofer de la SESIÓN FIRMADA con URLs firmadas (reemplaza la lectura anon de
+ * `documentacion_chofer`, R11–R13). Sin sesión o con sesión inválida → 401, nunca datos. x-user-id se ignora.
+ */
+export async function GET(req: Request) {
+  const s = requerirSesion(req);
+  if (!s.ok) return NextResponse.json(s.body, { status: s.status });
+  try {
+    const r = await procesarMiDocumentacion(supabaseAdmin, almacenSupabase(supabaseAdmin), baseStorage(), s.userId);
+    return NextResponse.json(r.body, { status: r.status, headers: { "Cache-Control": "no-store" } });
+  } catch (e) {
+    console.error("[chofer/documentacion GET] error:", e instanceof Error ? e.message : e);
+    return NextResponse.json({ error: "Error interno" }, { status: 500 });
   }
 }
 

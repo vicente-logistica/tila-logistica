@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { esReferenciaEvidencia } from "../../../lib/archivosPrivados";
+import { baseStorage } from "../../../lib/almacenSupabase";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -101,7 +103,12 @@ export async function POST(req: Request) {
   if (body.tipo_operacion)  payload.tipo_operacion  = body.tipo_operacion;
   if (body.tipo_carga)      payload.tipo_carga      = body.tipo_carga;
   if (body.observacion)     payload.observacion     = body.observacion;
-  if (body.foto_url)        payload.foto_url        = body.foto_url;
+  // La foto debe ser un archivo de ESTA carga (evidencias/{carga}/…) en el Storage del proyecto; cualquier otra URL se
+  // descarta (la evidencia se registra igual, sin foto).
+  if (body.foto_url) {
+    if (esReferenciaEvidencia(body.foto_url, baseStorage(), Number(carga_id))) payload.foto_url = body.foto_url;
+    else console.warn("[cargas/evidencia] foto_url descartada (no es de esta carga) — carga:", carga_id);
+  }
 
   // ── 6. INSERT ──────────────────────────────────────────────────────────────
   const { error } = await supabaseAdmin.from("viaje_evidencias").insert([payload]);

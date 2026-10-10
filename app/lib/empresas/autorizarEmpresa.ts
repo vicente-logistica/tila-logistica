@@ -54,6 +54,33 @@ export async function usuarioDeSesion(db: ClienteDb, userId: string | null):
   return { ok: true, usuario: { id: data.id, rol: data.rol ?? null, estado_aprobacion: data.estado_aprobacion ?? null, vehiculo_activo_id: data.vehiculo_activo_id ?? null } };
 }
 
+/**
+ * Empresas cuyo TITULAR tiene la cuenta bloqueada por TILA (suspendida, rechazada o eliminada) y ningún otro titular con la
+ * cuenta en regla. Decisión de negocio (2026-10-10): esa empresa queda SUSPENDIDA OPERATIVAMENTE (solo lectura) hasta que
+ * un administrador de TILA lo resuelva, aunque su estado guardado todavía no lo diga. `null` = error de base.
+ */
+export async function empresasConTitularBloqueado(db: ClienteDb, empresaIds: string[]): Promise<Set<string> | null> {
+  const out = new Set<string>();
+  if (!empresaIds.length) return out;
+  const m = await db.from("empresa_miembros").select("empresa_id, usuario_id, roles, estado").in("empresa_id", empresaIds).eq("estado", "activo");
+  if (m.error) return null;
+  const titulares = (m.data ?? []).filter((x: { roles: unknown }) => Array.isArray(x.roles) && x.roles.includes("titular")) as
+    Array<{ empresa_id: string; usuario_id: string }>;
+  if (!titulares.length) return out;
+  const u = await db.from("usuarios").select("id, eliminado, estado_aprobacion").in("id", [...new Set(titulares.map((x) => String(x.usuario_id)))]);
+  if (u.error) return null;
+  const enRegla = new Set((u.data ?? [])
+    .filter((x: { eliminado?: boolean; estado_aprobacion?: string | null }) => !x.eliminado && !ESTADOS_CUENTA_BLOQUEADOS.includes(String(x.estado_aprobacion)))
+    .map((x: { id: string }) => String(x.id)));
+  const porEmpresa = new Map<string, boolean>();
+  for (const t of titulares) {
+    const k = String(t.empresa_id);
+    porEmpresa.set(k, (porEmpresa.get(k) ?? false) || enRegla.has(String(t.usuario_id)));
+  }
+  for (const [k, algunoEnRegla] of porEmpresa) if (!algunoEnRegla) out.add(k);
+  return out;
+}
+
 export async function autorizarEmpresa(db: ClienteDb, userId: string | null, empresaId: unknown, permiso: Permiso): Promise<Autorizacion> {
   const u = await usuarioDeSesion(db, userId);
   if (!u.ok) return u;
@@ -73,6 +100,11 @@ export async function autorizarEmpresa(db: ClienteDb, userId: string | null, emp
   if (e.error) return { ok: false, status: 500, error: "Error interno" };
   const empresa = e.data;
   if (!empresa || String(empresa.id) !== empresaId || !esTipoEmpresa(empresa.tipo)) return NO_ENCONTRADA;
+
+  const bloqueadas = await empresasConTitularBloqueado(db, [empresaId]);
+  if (!bloqueadas) return { ok: false, status: 500, error: "Error interno" };
+  // Titular bloqueado por TILA → la empresa opera como SUSPENDIDA (solo lectura) hasta que un admin lo resuelva.
+  if (bloqueadas.has(empresaId)) empresa.estado_verificacion = "suspendida";
 
   const roles = Array.isArray(miembro.roles) ? (miembro.roles as RolEmpresa[]) : [];
   const permisos = permisosEfectivos({ tipo: empresa.tipo, estadoEmpresa: empresa.estado_verificacion, estadoMiembro: miembro.estado, roles });
@@ -118,6 +150,9 @@ export async function misEmpresas(db: ClienteDb, userId: string | null):
   const e = await db.from("empresas").select("id, tipo, razon_social, estado_verificacion").in("id", ids);
   if (e.error) return { ok: false, status: 500, error: "Error interno" };
   const porId = new Map((e.data ?? []).map((x: { id: string }) => [String(x.id), x]));
+  const bloqueadas = await empresasConTitularBloqueado(db, ids.map(String));
+  if (!bloqueadas) return { ok: false, status: 500, error: "Error interno" };
+  for (const id of bloqueadas) { const x = porId.get(id) as { estado_verificacion?: string } | undefined; if (x) x.estado_verificacion = "suspendida"; }
   const empresas: PertenenciaResumen[] = [];
   for (const p of propias) {
     const emp = porId.get(String(p.empresa_id)) as { id: string; tipo: TipoEmpresa; razon_social: string; estado_verificacion: EstadoVerificacion } | undefined;

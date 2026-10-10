@@ -157,7 +157,7 @@ test("rutas GET de vehículos: sesión firmada ESTRICTA (requerirSesion), nunca 
   const get = chofer.slice(chofer.indexOf("export async function GET"), chofer.indexOf("export async function POST"));
   assert.ok(get.length > 0, "GET antes de POST");
   assert.match(get, /requerirSesion\(req\)/);
-  assert.match(get, /procesarMisVehiculos\(supabaseAdmin, s\.userId\)/);
+  assert.match(get, /procesarMisVehiculos\(supabaseAdmin, s\.userId, \{ almacen: almacenSupabase\(supabaseAdmin\), base: baseStorage\(\) \}\)/);
   assert.doesNotMatch(get, /x-user-id|resolverUsuario/);
   const cliente = sinComentarios(leer("app/api/cargas/vehiculos-cliente/route.ts"));
   assert.match(cliente, /requerirSesion\(req\)/);
@@ -165,28 +165,41 @@ test("rutas GET de vehículos: sesión firmada ESTRICTA (requerirSesion), nunca 
   assert.doesNotMatch(cliente, /x-user-id|resolverUsuario|export async function (POST|PUT|PATCH|DELETE)/);
 });
 
-test("navegador: la ÚNICA lectura de `vehiculos` con la anon está en las funciones de transición de vehiculosCliente.ts", () => {
-  const servidor = /[\\/]app[\\/]api[\\/]|vehiculosServidor\.ts$|vueltaACasaServidor\.ts$|[\\/]lib[\\/]empresas[\\/]/;
-  const conLectura = archivos(APP).filter((p) => !servidor.test(p) && /from\(\s*["']vehiculos["']\s*\)/.test(readFileSync(p, "utf8")));
-  assert.deepEqual(conLectura.map((p) => relative(RAIZ, p).split(sep).join("/")), ["app/lib/vehiculosCliente.ts"]);
+test("navegador: NINGUNA lectura anon de vehiculos, documentacion_chofer ni viaje_evidencias; ninguna subida directa a esos buckets", () => {
+  const servidor = /[\\/]app[\\/]api[\\/]|vehiculosServidor\.ts$|vueltaACasaServidor\.ts$|archivosPrivados\.ts$|adminArchivos\.ts$|almacenSupabase\.ts$|[\\/]lib[\\/]empresas[\\/]/;
+  const prohibido = /from\(\s*["'](vehiculos|documentacion_chofer|viaje_evidencias)["']\s*\)|\.upload\(|getPublicUrl\(/;
+  const conLectura = archivos(APP).filter((p) => !servidor.test(p) && !/\.test\.mjs$/.test(p) && prohibido.test(sinComentarios(readFileSync(p, "utf8"))));
+  assert.deepEqual(conLectura.map((p) => relative(RAIZ, p).split(sep).join("/")), []);
   const src = leer("app/lib/vehiculosCliente.ts");
-  const fuera = src.replace(/async function lecturaAnonTransicion\w+\([\s\S]*?\n\}/g, "");
-  assert.doesNotMatch(fuera, /from\(\s*["']vehiculos["']\s*\)/, "lecturas anon fuera de lecturaAnonTransicion*");
-  assert.equal((src.match(/async function lecturaAnonTransicion\w+/g) ?? []).length, 3);
-  // la transición solo ante rechazo de sesión (401/403) o cookie de otra cuenta, no ante errores del servidor
-  assert.match(src, /RECHAZOS_SESION = new Set\(\[401, 403\]\)/);
-  assert.equal((src.match(/String\(r\.datos\.usuario_id\) === String\(/g) ?? []).length, 3);
+  assert.doesNotMatch(src, /lecturaAnonTransicion|from\s+["']\.\/supabase["']/, "sin alternativa anónima");
+  // 401/403 o cookie de OTRA cuenta → aviso de sesión, sin datos
+  const ses = leer("app/lib/sesionVencida.ts");
+  assert.match(ses, /status === 401 \|\| status === 403 \|\| \(status === 200 && ajena\)/);
+  assert.match(ses, /avisarSesionVencida\(\);\s*return \{ ok: false, motivo: "sesion" \}/);
 });
 
-test("navegador: los tres paneles usan las lecturas por servidor; el módulo de servidor no llega al navegador", () => {
+test("navegador: los paneles usan las lecturas por servidor y muestran el aviso de sesión; el servidor no llega al navegador", () => {
   assert.match(leer("app/components/GestionVehiculosChofer.tsx"), /leerMisVehiculos\(choferId\)/);
-  assert.match(leer("app/panel-chofer/page.tsx"), /leerVehiculoActivo\(usuario\.id, activoId\)/);
+  assert.match(leer("app/components/GestionVehiculosChofer.tsx"), /leerMiDocumentacion\(choferId\)/);
+  const chofer = leer("app/panel-chofer/page.tsx");
+  assert.match(chofer, /leerVehiculoActivo\(usuario\.id, activoId\)/);
+  assert.equal((chofer.match(/leerMiDocumentacion\(usuario\.id\)/g) ?? []).length, 3);
+  // una lectura fallida no saca al chofer de línea
+  assert.match(chofer, /quiereOnline && !validacion\.puedeOnline && !lecturaPrivadaFallidaRef\.current/);
   const cliente = leer("app/panel-cliente/page.tsx");
-  assert.match(cliente, /leerVehiculosDeMisViajes\(String\(usuario\.id\), vehiculoIds\)/);
+  assert.match(cliente, /leerVehiculosDeMisViajes\(String\(usuario\.id\)\)/);
   assert.match(cliente, /vehiculosCacheRef\.current\?\.clave === clave/, "no pide al servidor en cada refresco de 5 s");
+  const admin = leer("app/admin/page.tsx");
+  assert.equal((admin.match(/leerEvidenciasAdmin\(/g) ?? []).length, 2);
+  assert.equal((admin.match(/leerDocumentacionChoferAdmin\(/g) ?? []).length, 2);
+  for (const p of ["app/panel-chofer/page.tsx", "app/panel-cliente/page.tsx", "app/admin/page.tsx", "app/viaje-activo/page.tsx"]) {
+    assert.match(leer(p), /<AvisoSesionVencida \/>/, p);
+  }
   for (const p of archivos(APP)) {
     const src = readFileSync(p, "utf8");
-    if (/^\s*["']use client["']/.test(src) || /vehiculosCliente\.ts$/.test(p)) assert.doesNotMatch(src, /from\s+["'][^"']*vehiculosServidor/, p);
+    if (/^\s*["']use client["']/.test(src) || /(vehiculosCliente|sesionVencida|vehiculos)\.ts$/.test(p)) {
+      assert.doesNotMatch(src, /from\s+["'][^"']*(vehiculosServidor|archivosPrivados|adminArchivos|almacenSupabase)["']/, p);
+    }
   }
   const srv = sinComentarios(readFileSync(join(AQUI, "vehiculosServidor.ts"), "utf8"));
   assert.doesNotMatch(srv, /from\("vehiculos"\)\.select\("\*"\)|select\(\s*["']\*["']/, "nunca select *");
@@ -214,14 +227,18 @@ test("cuenta suspendida o rechazada: sin acceso al módulo de empresas aunque la
   assert.equal(ok.empresas.length, 1);
 });
 
-test("login: la cuenta `empresa` suspendida o rechazada no inicia sesión; cliente y chofer sin cambios", () => {
+test("login: la cuenta `empresa` suspendida o rechazada y el CLIENTE suspendido no inician sesión", () => {
   const src = leer("app/api/auth/login/route.ts");
   const bloque = src.match(/if \(usuario\.rol === "empresa"\) \{[\s\S]*?\n {4}\}/)?.[0] ?? "";
   assert.match(bloque, /aprobacion === "suspendido" \|\| aprobacion === "rechazado"/);
   assert.match(bloque, /status: 403/);
-  // el bloqueo va ANTES de emitir la sesión
-  assert.ok(src.indexOf('usuario.rol === "empresa"') < src.indexOf("firmarSesion(String(usuario.id))"));
-  assert.doesNotMatch(src, /usuario\.rol === "cliente"/, "el login de clientes no cambia");
+  assert.match(src, /usuario\.rol === "cliente" && usuario\.estado_aprobacion === "suspendido"\) \{\s*return NextResponse\.json\([\s\S]*?status: 403/);
+  // los bloqueos van ANTES de emitir la sesión
+  for (const marca of ['usuario.rol === "empresa"', 'usuario.rol === "cliente"']) {
+    assert.ok(src.indexOf(marca) < src.indexOf("firmarSesion(String(usuario.id))"), marca);
+  }
+  // un cliente pendiente o rechazado entra como siempre (solo `suspendido` bloquea)
+  assert.doesNotMatch(src, /rol === "cliente"[^\n]*rechazado/);
 });
 
 test("admin: la cuenta `empresa` se filtra, se distingue y se suspende/reactiva por la acción de estado de siempre", () => {

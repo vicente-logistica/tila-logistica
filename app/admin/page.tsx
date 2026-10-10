@@ -12,6 +12,8 @@ import ModuloEmpresas from "../components/admin/ModuloEmpresas";
 import { useModuloEmpresas } from "../hooks/useMisEmpresas";
 import { markChatMessagesAsKnown, notifyChatMessage } from "../utils/chatSound";
 import { iniciarPollingVisible } from "../lib/pollingVisible";
+import { leerDocumentacionChoferAdmin, leerEvidenciasAdmin } from "../lib/vehiculosCliente";
+import AvisoSesionVencida from "../components/AvisoSesionVencida";
 
 const INTERVALO_POLLING_ADMIN_MS = 30 * 1000;
 const INACTIVIDAD_POLLING_ADMIN_MS = 10 * 60 * 1000;
@@ -382,12 +384,9 @@ const TarjetaChofer = ({ chofer, onActualizarAprobacion }: { chofer: any; onActu
   const cargarDocs = async () => {
     if (cargandoDocs) return;
     setCargandoDocs(true);
-    const { data } = await supabase.from("documentacion_chofer").select("tipo, url").eq("chofer_id", chofer.id);
-    if (data) {
-      const mapa: Record<string, string> = {};
-      data.forEach((d: any) => { mapa[d.tipo] = d.url; });
-      setDocumentos(mapa);
-    }
+    // Por el servidor (sesión firmada de admin); las URLs llegan firmadas y vencen en minutos.
+    const mapa = await leerDocumentacionChoferAdmin(String(chofer.id));
+    if (mapa) setDocumentos(mapa);
     setCargandoDocs(false);
     setMostrarDocs(true);
   };
@@ -552,11 +551,8 @@ const TarjetaViaje = ({ carga, paradas, choferInfo, onAbrirCliente, onAbrirChofe
   const cargarEvidencias = async () => {
     if (cargandoEv) return;
     setCargandoEv(true);
-    const { data } = await supabase
-      .from("viaje_evidencias")
-      .select("*")
-      .eq("carga_id", carga.id)
-      .order("created_at", { ascending: true });
+    // Por el servidor (sesión firmada de admin): la foto llega con URL firmada.
+    const data = await leerEvidenciasAdmin(carga.id);
     setEvidencias(data || []);
     setCargandoEv(false);
     setMostrarEvidencias(true);
@@ -877,11 +873,8 @@ const HistorialAdmin = ({ cargas, paradasPorCarga, todosUsuarios, onRecargar }: 
     const key = String(cargaId);
     if (cargandoEvPorViaje[key]) return;
     setCargandoEvPorViaje(prev => ({ ...prev, [key]: true }));
-    const { data } = await supabase
-      .from("viaje_evidencias")
-      .select("*")
-      .eq("carga_id", cargaId)
-      .order("created_at", { ascending: true });
+    // Por el servidor (sesión firmada de admin): la foto llega con URL firmada.
+    const data = await leerEvidenciasAdmin(cargaId);
     setEvidenciasPorViaje(prev => ({ ...prev, [key]: data || [] }));
     setCargandoEvPorViaje(prev => ({ ...prev, [key]: false }));
   };
@@ -1476,6 +1469,7 @@ export default function AdminPage() {
         });
         const data = await res.json();
         if (!res.ok) { alert("Error: " + (data.error ?? "Error desconocido")); return; }
+        if (Array.isArray(data.empresas_suspendidas) && data.empresas_suspendidas.length) alert(`Era titular: ${data.empresas_suspendidas.length} empresa(s) quedaron SUSPENDIDAS. Revisalas en "Empresas" para reactivarlas.`);
         await cargarUsuarios();
       } catch { alert("Error de conexión."); }
       return;
@@ -1530,6 +1524,7 @@ export default function AdminPage() {
       });
       const data = await res.json();
       if (!res.ok) { alert("Error: " + (data.error ?? "Error desconocido")); return; }
+      if (Array.isArray(data.empresas_suspendidas) && data.empresas_suspendidas.length) alert(`Era titular: ${data.empresas_suspendidas.length} empresa(s) quedaron SUSPENDIDAS. Revisalas en "Empresas" para reactivarlas.`);
       await cargarUsuarios();
     } catch { alert("Error de conexión."); }
   };
@@ -1558,8 +1553,8 @@ export default function AdminPage() {
       return;
     }
     if (estado === "aprobado") {
-      const { data } = await supabase.from("documentacion_chofer").select("tipo").eq("chofer_id", id);
-      const tipos = new Set((data || []).map((d: any) => d.tipo));
+      const docs = await leerDocumentacionChoferAdmin(id);
+      const tipos = new Set(Object.keys(docs ?? {}));
       const docsCompletos = DOCS_REQUERIDOS_ADMIN.every(t => tipos.has(t));
       if (!docsCompletos) alert(MENSAJE_APROBACION_MANUAL);
     }
@@ -1615,6 +1610,7 @@ export default function AdminPage() {
 
   return (
     <main className="min-h-screen bg-black text-white p-6">
+      <AvisoSesionVencida />
       <header className="mb-8">
         <h1 className="text-5xl font-black text-yellow-400">CENTRAL OPERATIVA</h1>
         <p className="text-zinc-400 mt-2">Despacho, monitoreo y control de viajes en tiempo real</p>

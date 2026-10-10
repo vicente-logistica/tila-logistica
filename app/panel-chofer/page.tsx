@@ -8,7 +8,8 @@ import BotonCerrarSesion from "../components/BotonCerrarSesion";
 import TarjetaEmpresasChofer from "../components/TarjetaEmpresasChofer";
 import MapaTILA, { ParadaMapa } from "../components/MapaTILA";
 import GestionVehiculosChofer from "../components/GestionVehiculosChofer";
-import { leerVehiculoActivo } from "../lib/vehiculosCliente";
+import { leerVehiculoActivo, leerMiDocumentacion } from "../lib/vehiculosCliente";
+import AvisoSesionVencida from "../components/AvisoSesionVencida";
 import { labelVehiculo, VehiculoRow } from "../lib/vehiculos";
 import { evaluarChoferOnline } from "../lib/validacion-chofer";
 import { useCargasCercanas } from "../hooks/useCargasCercanas";
@@ -41,6 +42,8 @@ export default function PanelChoferPage() {
   const [vehiculoChofer, setVehiculoChofer] = useState("");
   const [vehiculoActivo, setVehiculoActivo] = useState<VehiculoRow | null>(null);
   const [vehiculoActivoResuelto, setVehiculoActivoResuelto] = useState(false);
+  // true si la última lectura privada (documentación / vehículo) falló: no se usa para sacar al chofer de línea.
+  const lecturaPrivadaFallidaRef = useRef(false);
   const [vehiculoActivoId, setVehiculoActivoId] = useState<string | null>(null);
   const [docsPersonales, setDocsPersonales] = useState<Record<string, string>>({});
   const [categoriaLegal, setCategoriaLegal] = useState("");
@@ -270,14 +273,13 @@ export default function PanelChoferPage() {
     setChoferId(usuario.id);
     setCategoriaLegal(usuario.categoria_legal || "");
 
-    const [{ data: perfil }, { data: docs }] = await Promise.all([
+    // Documentación por el servidor con sesión firmada (cierre de la lectura anon de `documentacion_chofer`).
+    const [{ data: perfil }, docs] = await Promise.all([
       supabase.from("usuarios").select("vehiculo_activo_id, categoria_legal").eq("id", usuario.id).single(),
-      supabase.from("documentacion_chofer").select("tipo, url").eq("chofer_id", usuario.id),
+      leerMiDocumentacion(usuario.id),
     ]);
-
-    const mapaDocs: Record<string, string> = {};
-    (docs || []).forEach((d: { tipo: string; url: string }) => { mapaDocs[d.tipo] = d.url; });
-    setDocsPersonales(mapaDocs);
+    lecturaPrivadaFallidaRef.current = docs === null;
+    setDocsPersonales(docs ?? {});
 
     const activoId = perfil?.vehiculo_activo_id ?? usuario.vehiculo_activo_id ?? null;
     setVehiculoActivoId(activoId);
@@ -290,6 +292,7 @@ export default function PanelChoferPage() {
     if (activoId) {
       // Por el servidor con sesión firmada; solo un vehículo propio (cierre de la lectura anon de `vehiculos`).
       const vehiculo = await leerVehiculoActivo(usuario.id, activoId);
+      if (vehiculo === undefined) lecturaPrivadaFallidaRef.current = true;
       console.log("DEBUG_VEHICULO_TABLA_RESPUESTA", vehiculo ? { id: vehiculo.id, tipo_vehiculo: vehiculo.tipo_vehiculo, activo: vehiculo.activo } : { vehiculo: null });
       if (vehiculo) {
         setVehiculoActivo(vehiculo);
@@ -338,9 +341,9 @@ export default function PanelChoferPage() {
           .select("online, navegador_preferido, vehiculo_activo_id")
           .eq("id", usuario.id).single();
         if (!error && data) {
-          const { data: docs } = await supabase.from("documentacion_chofer").select("tipo, url").eq("chofer_id", usuario.id);
-          const mapaDocs: Record<string, string> = {};
-          (docs || []).forEach((d: { tipo: string; url: string }) => { mapaDocs[d.tipo] = d.url; });
+          const docs = await leerMiDocumentacion(usuario.id);
+          if (docs === null) lecturaPrivadaFallidaRef.current = true;
+          const mapaDocs: Record<string, string> = docs ?? {};
           const validacion = evaluarChoferOnline({
             vehiculoActivo: vehiculo,
             docsPersonales: mapaDocs,
@@ -348,7 +351,9 @@ export default function PanelChoferPage() {
           });
           setAccionesRequeridas(validacion.acciones);
           const quiereOnline = data.online ?? false;
-          if (quiereOnline && !validacion.puedeOnline) {
+          // Si la documentación o el vehículo no se pudieron LEER (sesión vencida o error), no se saca al chofer de línea:
+          // se mantiene su estado y el aviso de sesión pide volver a ingresar.
+          if (quiereOnline && !validacion.puedeOnline && !lecturaPrivadaFallidaRef.current) {
             console.log(`DEBUG_ONLINE_CAMBIO origen=estado-inicial:validacion-fallida anterior=${onlineRef.current} nuevo=false`);
             setOnline(false);
             await actualizarEstadoChofer(usuario.id, { online: false });
@@ -759,9 +764,8 @@ export default function PanelChoferPage() {
     const usuario = u ? JSON.parse(u) : null;
     let mapaDocs = docsPersonales;
     if (usuario?.id) {
-      const { data: docs } = await supabase.from("documentacion_chofer").select("tipo, url").eq("chofer_id", usuario.id);
-      mapaDocs = {};
-      (docs || []).forEach((d: { tipo: string; url: string }) => { mapaDocs[d.tipo] = d.url; });
+      const docs = await leerMiDocumentacion(usuario.id);
+      mapaDocs = docs ?? {};
       setDocsPersonales(mapaDocs);
     }
     const activoId = vehiculo?.id ?? vehiculoActivoId;
@@ -891,6 +895,7 @@ export default function PanelChoferPage() {
 
   return (
     <>
+      <AvisoSesionVencida />
       {/* ── Overlay de desbloqueo de audio ──────────────────────────────────────
           Aparece cuando el browser bloqueó autoplay (NotAllowedError).
           El chofer DEBE tocar este botón para que la alarma empiece a sonar.

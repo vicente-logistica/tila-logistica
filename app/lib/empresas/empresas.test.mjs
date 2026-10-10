@@ -342,6 +342,11 @@ test("los estados activos coinciden con la app y con los índices de la migraci�
 const INTEGRACIONES_PERMITIDAS = [
   "app/api/cargas/publicar/route.ts", "app/lib/publicarCargaServidor.ts",
   "app/api/chofer/vehiculos/route.ts", "app/api/cargas/vehiculos-cliente/route.ts",
+  // Cierre de vehículos y documentación (lecturas y subidas firmadas con sesión estricta; ver
+  // docs/seguridad/05-CIERRE-VEHICULOS-DOCUMENTACION.md) y suspensión de las empresas de un titular suspendido.
+  "app/api/chofer/documentacion/route.ts", "app/api/chofer/archivos/subida/route.ts", "app/api/cargas/evidencia/subida/route.ts",
+  "app/api/admin/choferes/[id]/documentacion/route.ts", "app/api/admin/evidencias/route.ts",
+  "app/api/admin/usuarios/[id]/estado/route.ts",
 ];
 test("compatibilidad: fuera de las rutas nuevas, solo la publicación de cargas importa el módulo de servidor", () => {
   const ref = /(lib\/|["']\.\/)empresas\/|requerirSesion/;

@@ -26,9 +26,13 @@ export async function POST(req: Request) {
   if (!userId) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
   const { data: usuario, error: userError } = await supabaseAdmin
-    .from("usuarios").select("id, rol").eq("id", userId).single();
+    .from("usuarios").select("id, rol, eliminado, estado_aprobacion").eq("id", userId).single();
   if (userError || !usuario) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   if (usuario.rol !== "cliente") return NextResponse.json({ error: "Prohibido" }, { status: 403 });
+  // Cliente suspendido o eliminado: no opera (decisión de negocio 2026-10-10).
+  if (usuario.eliminado || usuario.estado_aprobacion === "suspendido") {
+    return NextResponse.json({ error: "Tu cuenta está suspendida. Contactá al administrador para reactivarla." }, { status: 403 });
+  }
 
   let body: any;
   try { body = await req.json(); } catch { return NextResponse.json({ error: "Body JSON inválido" }, { status: 400 }); }

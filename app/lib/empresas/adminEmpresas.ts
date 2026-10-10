@@ -139,3 +139,33 @@ export async function procesarValidarDocumentoAdmin(db: ClienteDb, adminId: stri
   if (!(u.data ?? []).length) return falla(404, "Documento no encontrado");
   return { status: 200, body: { ok: true, documento: u.data[0] } };
 }
+
+/** Acciones de cuenta (PATCH /api/admin/usuarios/[id]/estado) que dejan al titular sin acceso. */
+export const ACCIONES_CUENTA_QUE_SUSPENDEN = ["suspender", "rechazar", "eliminar"];
+
+/**
+ * Decisión de negocio (2026-10-10): si TILA suspende (o rechaza / elimina) la cuenta del TITULAR, sus empresas APROBADAS
+ * quedan `suspendida` hasta que un administrador lo resuelva desde "Empresas" (reactivar). No se borra nada: ni la empresa,
+ * ni sus miembros, documentos o viajes. Reactivar la cuenta NO reactiva la empresa (lo decide el admin).
+ * Las empresas pendientes o rechazadas no cambian de estado (no operan transportes; además autorizarEmpresa las deja en
+ * solo lectura mientras el titular esté bloqueado). Tolera que las tablas no existan (módulo sin migrar): no falla la
+ * suspensión de la cuenta.
+ */
+export async function suspenderEmpresasDeTitular(db: ClienteDb, titularId: string, adminId: string, accion: string,
+  ahora: Date = new Date()): Promise<{ ok: boolean; empresas: string[] }> {
+  if (!ACCIONES_CUENTA_QUE_SUSPENDEN.includes(accion) || !RE_UUID.test(titularId)) return { ok: true, empresas: [] };
+  const m = await db.from("empresa_miembros").select("empresa_id, usuario_id, roles, estado").eq("usuario_id", titularId).eq("estado", "activo");
+  if (m.error) return { ok: false, empresas: [] };
+  const ids = (m.data ?? [])
+    .filter((x: { usuario_id: unknown; roles: unknown }) => String(x.usuario_id) === titularId && Array.isArray(x.roles) && x.roles.includes("titular"))
+    .map((x: { empresa_id: string }) => String(x.empresa_id));
+  if (!ids.length) return { ok: true, empresas: [] };
+  const u = await db.from("empresas").update({
+    estado_verificacion: "suspendida",
+    motivo_verificacion: "Suspendida por TILA: la cuenta del titular fue suspendida. Un administrador debe revisar la situación.",
+    verificada_por: adminId,
+    verificada_at: ahora.toISOString(),
+  }).in("id", ids).eq("estado_verificacion", "aprobada").select("id");
+  if (u.error) return { ok: false, empresas: [] };
+  return { ok: true, empresas: (u.data ?? []).map((x: { id: string }) => String(x.id)) };
+}

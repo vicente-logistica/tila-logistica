@@ -1,5 +1,8 @@
 # Seguridad pre-fase 5 — Lectura anónima de vehículos y cuentas `empresa` en el panel admin
 
+> **Actualización:** el cierre definitivo (sin lectura de transición, migraciones S1–S3, buckets privados) está en
+> `05-CIERRE-VEHICULOS-DOCUMENTACION.md`, que reemplaza el paso B de este documento.
+>
 > **Estado (2026-10-10):** diseño y cambios **solo locales** en `feat/empresas-fase1`. No se ejecutó SQL ni migraciones, no se
 > tocaron políticas RLS ni Supabase, staging, producción o Vercel. La policy `vehiculos_select_anon` **sigue abierta**: este
 > trabajo prepara su cierre (paso B), que requiere autorización.

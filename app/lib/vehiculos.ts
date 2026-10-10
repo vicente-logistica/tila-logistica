@@ -1,3 +1,5 @@
+import { avisarSesionVencida } from "./sesionVencida";
+
 export const TIPOS_VEHICULO_CHOFER = [
   "Moto", "Utilitario", "Furgón", "Pick-up",
   "Camión rígido", "Camión tractor", "Bitrén",
@@ -67,13 +69,11 @@ export async function subirDocChofer(
   archivo: File,
 ): Promise<string | null> {
   const ext = archivo.name.split(".").pop() || "bin";
-  const path = `${choferId}/${tipo}.${ext}`;
 
   console.log("[TILA-DOC] PASO 2 — ANTES upload Storage", {
     choferId,
     tipo,
     bucket,
-    path,
     archivo: {
       name: archivo.name,
       size: archivo.size,
@@ -83,13 +83,27 @@ export async function subirDocChofer(
   });
 
   try {
-    const { data: dataUpload, error: errorUpload } = await supabase.storage
-      .from(bucket)
-      .upload(path, archivo, { upsert: true });
+    // Subida FIRMADA: el servidor (sesión firmada, también la de alcance "registro" del alta) autoriza y fija la ruta
+    // `{chofer}/{tipo}.{ext}`; sin token nadie puede subir ni sobrescribir archivos (buckets privados).
+    const resSubida = await fetch("/api/chofer/archivos/subida", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tipo, bucket, ext }),
+    });
+    const subida = await resSubida.json().catch(() => null);
+    if (!resSubida.ok || !subida?.token) {
+      if (resSubida.status === 401) avisarSesionVencida();
+      alert(subida?.error ?? "No se pudo preparar la subida del archivo.");
+      return null;
+    }
+
+    const { error: errorUpload } = await supabase.storage
+      .from(subida.bucket)
+      .uploadToSignedUrl(subida.ruta, subida.token, archivo);
 
     console.log("[TILA-DOC] PASO 2 — DESPUÉS upload Storage", {
       ok: !errorUpload,
-      dataUpload,
+      ruta: subida.ruta,
       errorUpload: errorUpload
         ? { message: errorUpload.message, name: errorUpload.name, statusCode: (errorUpload as any).statusCode }
         : null,
@@ -100,15 +114,11 @@ export async function subirDocChofer(
       return null;
     }
 
-    const { data: urlData } = supabase.storage.from(bucket).getPublicUrl(path);
-    const url = urlData.publicUrl as string;
+    // Referencia del archivo (formato de URL pública, como siempre): con el bucket privado no abre el archivo; el servidor
+    // la convierte en una URL firmada al mostrarla.
+    const url = subida.referencia as string;
 
-    console.log("[TILA-DOC] PASO 3 — getPublicUrl", {
-      path,
-      bucket,
-      urlData,
-      url,
-    });
+    console.log("[TILA-DOC] PASO 3 — referencia", { ruta: subida.ruta, bucket: subida.bucket, url });
 
     // UPSERT en documentacion_chofer vía API server-side — nunca directo con anon key
     console.log("[TILA-DOC] PASO 4 — UPSERT vía /api/chofer/documentacion", { tipo, url });

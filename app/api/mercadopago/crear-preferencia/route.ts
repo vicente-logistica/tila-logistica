@@ -25,7 +25,7 @@ export async function POST(req: Request) {
     // ── 2. Verificar usuario en BD (rol = cliente) ────────────────────────────
     const { data: usuario, error: userError } = await supabaseAdmin
       .from("usuarios")
-      .select("id, rol")
+      .select("id, rol, eliminado, estado_aprobacion")
       .eq("id", userId)
       .single();
 
@@ -36,6 +36,10 @@ export async function POST(req: Request) {
     if (usuario.rol !== "cliente") {
       console.error("[MP] ❌ crear-preferencia — rol incorrecto:", usuario.rol, "user:", userId);
       return NextResponse.json({ error: "Prohibido" }, { status: 403 });
+    }
+    // Cliente suspendido o eliminado: no opera (decisión de negocio 2026-10-10).
+    if (usuario.eliminado || usuario.estado_aprobacion === "suspendido") {
+      return NextResponse.json({ error: "Tu cuenta está suspendida. Contactá al administrador para reactivarla." }, { status: 403 });
     }
 
     // ── 3. Leer solo carga_id del body (monto y descripcion los ignoramos) ────

@@ -9,6 +9,8 @@ import HudChofer from "../components/HudChofer";
 import ChatAsistencia from "../components/ChatAsistencia";
 import ChatToast from "../components/ChatToast";
 import { registrarEvidenciaApi, estadoAEvento } from "../lib/evidencias";
+import { avisarSesionVencida } from "../lib/sesionVencida";
+import AvisoSesionVencida from "../components/AvisoSesionVencida";
 import { playChatSound } from "../utils/chatSound";
 import type { TramoRecorrido } from "../lib/geo/desgloseRecorrido";
 import VueltaACasaPanel from "../components/VueltaACasaPanel";
@@ -1005,13 +1007,25 @@ export default function ViajeActivoPage() {
   const subirFotoEvidencia = async (file: File, prefijo: string): Promise<string | undefined> => {
     try {
       const ext  = file.name.split(".").pop() || "jpg";
-      const path = `evidencias/${viaje.id}/${prefijo}_${Date.now()}.${ext}`;
+      // Subida FIRMADA: el servidor verifica (sesión firmada) que sea el chofer de ESTA carga y fija la ruta
+      // evidencias/{carga}/…; sin token nadie sube al bucket (privado). Si falla, la evidencia se registra sin foto.
+      const res = await fetch("/api/cargas/evidencia/subida", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ carga_id: viaje.id, prefijo, ext }),
+      });
+      const subida = await res.json().catch(() => null);
+      if (!res.ok || !subida?.token) {
+        if (res.status === 401) avisarSesionVencida();
+        console.warn("[EVIDENCIA] No se pudo preparar la subida:", res.status, subida?.error);
+        return undefined;
+      }
       const { error: uploadErr } = await supabase.storage
         .from("documentacion-choferes")
-        .upload(path, file, { upsert: true });
+        .uploadToSignedUrl(subida.ruta, subida.token, file);
       if (uploadErr) { console.warn("[EVIDENCIA] Error subiendo foto:", uploadErr.message); return undefined; }
-      const { data: urlData } = supabase.storage.from("documentacion-choferes").getPublicUrl(path);
-      return urlData.publicUrl;
+      // Referencia (formato URL pública); el admin la ve con URL firmada.
+      return subida.referencia as string;
     } catch (e: any) {
       console.warn("[EVIDENCIA] Excepción subiendo foto:", e?.message);
       return undefined;
@@ -1150,6 +1164,7 @@ export default function ViajeActivoPage() {
 
   return (
     <main className="fixed inset-0 bg-black overflow-hidden">
+      <AvisoSesionVencida />
 
       {/* ─── TOAST MENSAJE NUEVO ─────────────────────────────────────────── */}
       <ChatToast texto={alertaMensaje} />

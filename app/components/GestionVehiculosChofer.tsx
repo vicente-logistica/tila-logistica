@@ -12,7 +12,7 @@ import {
   subirDocChofer,
 } from "../lib/vehiculos";
 import { evaluarChoferOnline, hoyIso } from "../lib/validacion-chofer";
-import { leerMisVehiculos } from "../lib/vehiculosCliente";
+import { leerMisVehiculos, leerMiDocumentacion } from "../lib/vehiculosCliente";
 
 interface Props {
   choferId: string;
@@ -45,20 +45,18 @@ export default function GestionVehiculosChofer({ choferId, categoriaLegal, onAct
   const cargar = useCallback(async () => {
     if (!choferId) return;
     setCargando(true);
-    // Vehículos por el servidor con sesión firmada (cierre de la lectura anon de `vehiculos`).
-    const [mios, { data: perfil }, { data: docs }] = await Promise.all([
+    // Vehículos y documentación por el servidor con sesión firmada (sin lecturas anon de `vehiculos` ni de
+    // `documentacion_chofer`); las URLs de archivos llegan firmadas.
+    const [mios, { data: perfil }, docs] = await Promise.all([
       leerMisVehiculos(choferId),
       supabase.from("usuarios").select("vehiculo_activo_id").eq("id", choferId).single(),
-      supabase.from("documentacion_chofer").select("tipo, url").eq("chofer_id", choferId),
+      leerMiDocumentacion(choferId),
     ]);
     const lista = mios?.vehiculos;
     setVehiculos(lista || []);
     setVehiculoActivoId(perfil?.vehiculo_activo_id ?? lista?.[0]?.id ?? null);
-    const mapa: Record<string, string> = {};
-    (docs || []).forEach((d: { tipo: string; url: string }) => {
-      mapa[d.tipo] = d.url;
-      if (d.tipo === "antecedentes_codigo") setCodigoAntecedentes(d.url ?? "");
-    });
+    const mapa: Record<string, string> = docs ?? {};
+    if (mapa.antecedentes_codigo !== undefined) setCodigoAntecedentes(mapa.antecedentes_codigo ?? "");
     setDocsPersonales(mapa);
     setCargando(false);
   }, [choferId]);

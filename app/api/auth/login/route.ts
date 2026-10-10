@@ -118,7 +118,16 @@ export async function POST(req: Request) {
       }
     }
 
-    // Cuenta de empresa (módulo de empresas): suspendida o rechazada por TILA → sin acceso. Cliente y chofer, sin cambios.
+    // Cliente suspendido: no inicia una nueva sesión (decisión de negocio 2026-10-10). Un cliente pendiente o rechazado
+    // entra como siempre.
+    if (usuario.rol === "cliente" && usuario.estado_aprobacion === "suspendido") {
+      return NextResponse.json(
+        { error: "Tu cuenta está suspendida. Contactá al administrador para reactivarla." },
+        { status: 403 }
+      );
+    }
+
+    // Cuenta de empresa (módulo de empresas): suspendida o rechazada por TILA → sin acceso.
     if (usuario.rol === "empresa") {
       const aprobacion = usuario.estado_aprobacion || "pendiente";
       if (aprobacion === "suspendido" || aprobacion === "rechazado") {

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "../lib/supabase";
 import { subirDocChofer } from "../lib/vehiculos";
+import { leerMiDocumentacion, leerDocumentacionChoferAdmin } from "../lib/vehiculosCliente";
 
 interface Documento {
   tipo: string;
@@ -54,28 +55,13 @@ export default function SubirDocumentacion({ choferIdExterno, soloLectura = fals
   const cargarDocumentos = async () => {
     if (!choferId) return;
     console.log("[TILA-DOC] cargarDocumentos", { choferId });
-    const { data, error } = await supabase
-      .from("documentacion_chofer")
-      .select("tipo, url")
-      .eq("chofer_id", choferId);
-    console.log("[TILA-DOC] cargarDocumentos resultado", {
-      ok: !error,
-      count: data?.length ?? 0,
-      data,
-      error: error ? { message: error.message, code: error.code, details: error.details } : null,
-    });
-    if (error) {
-      alert(error.message);
-      return;
-    }
-    if (data) {
-      const mapa: Record<string, string> = {};
-      data.forEach((d: any) => {
-        mapa[d.tipo] = d.url;
-        if (d.tipo === "antecedentes_codigo") setCodigoAntecedentes(d.url ?? "");
-      });
-      setDocumentos(mapa);
-    }
+    // Por el servidor con sesión firmada (sin lectura anon de `documentacion_chofer`): la propia o, con choferIdExterno,
+    // la del panel admin.
+    const mapa = choferIdExterno ? await leerDocumentacionChoferAdmin(choferId) : await leerMiDocumentacion(choferId);
+    console.log("[TILA-DOC] cargarDocumentos resultado", { ok: mapa !== null, count: mapa ? Object.keys(mapa).length : 0 });
+    if (!mapa) return;
+    if (mapa.antecedentes_codigo !== undefined) setCodigoAntecedentes(mapa.antecedentes_codigo ?? "");
+    setDocumentos(mapa);
   };
 
   const guardarCodigoAntecedentes = async () => {

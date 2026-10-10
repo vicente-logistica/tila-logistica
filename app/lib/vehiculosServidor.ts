@@ -1,4 +1,6 @@
 // Independiente del módulo de empresas: lo usan el chofer independiente y el cliente con el módulo apagado.
+import { firmarReferencias, type AlmacenPrivado } from "./archivosPrivados.ts";
+
 type ClienteDb = { from: (tabla: string) => any }; // eslint-disable-line @typescript-eslint/no-explicit-any
 const RE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -45,14 +47,30 @@ async function cuentaDeSesion(db: ClienteDb, userId: string, rol: "chofer" | "cl
   return { ok: true, vehiculo_activo_id: u.data.vehiculo_activo_id ?? null };
 }
 
-/** GET /api/chofer/vehiculos — los vehículos del chofer de la sesión y su vehículo activo. */
-export async function procesarMisVehiculos(db: ClienteDb, userId: string): Promise<Resultado> {
+/** Campos de `vehiculos` que referencian archivos (buckets privados): salen como URLs FIRMADAS de pocos minutos. */
+export const CAMPOS_ARCHIVO_VEHICULO = ["cedula_verde_url", "seguro_url", "vtv_rto_url", "foto_vehiculo_url"] as const;
+
+/**
+ * GET /api/chofer/vehiculos — los vehículos del chofer de la sesión y su vehículo activo. Con `archivos`, las referencias a
+ * documentos se devuelven firmadas (los buckets pasan a ser privados).
+ */
+export async function procesarMisVehiculos(db: ClienteDb, userId: string,
+  archivos?: { almacen: AlmacenPrivado; base: string }): Promise<Resultado> {
   const c = await cuentaDeSesion(db, userId, "chofer");
   if (!c.ok) return c.r;
   const v = await db.from("vehiculos").select(COLUMNAS_VEHICULO_CHOFER).eq("chofer_id", userId).order("created_at", { ascending: true });
   if (v.error) return falla(500, "Error al cargar vehículos");
   // Defensa en profundidad: aunque la consulta ya filtra, nada ajeno sale de acá.
-  const vehiculos = (v.data ?? []).filter((x: { chofer_id?: unknown }) => String(x.chofer_id) === userId);
+  let vehiculos = (v.data ?? []).filter((x: { chofer_id?: unknown }) => String(x.chofer_id) === userId);
+  if (archivos) {
+    const refs = vehiculos.flatMap((x: Record<string, unknown>) => CAMPOS_ARCHIVO_VEHICULO.map((c) => x[c] as string | null));
+    const firmadas = await firmarReferencias(archivos.almacen, archivos.base, refs);
+    vehiculos = vehiculos.map((x: Record<string, unknown>) => {
+      const y = { ...x };
+      for (const c of CAMPOS_ARCHIVO_VEHICULO) if (typeof y[c] === "string" && y[c]) y[c] = firmadas.get(y[c] as string) ?? y[c];
+      return y;
+    });
+  }
   return { status: 200, body: { usuario_id: userId, vehiculos, vehiculo_activo_id: c.vehiculo_activo_id } };
 }
 

@@ -14,8 +14,12 @@ export type ResultadoSesion =
   | { ok: true; userId: string }
   | { ok: false; status: 401; body: { error: string; motivo: MotivoRechazo | null } };
 
-export function requerirSesion(req: Request, env: EntornoAuth = process.env): ResultadoSesion {
-  const r = resolverUsuario(req, { env: { ...env, TILA_AUTH_MODE: "strict" } });
+/**
+ * `permitirAlcanceRegistro`: también acepta la sesión firmada de alcance "registro" (30 min tras el alta de chofer), solo
+ * para las rutas de subida de documentación del alta. Sigue siendo una sesión FIRMADA: nunca el header.
+ */
+export function requerirSesion(req: Request, env: EntornoAuth = process.env, op: { permitirAlcanceRegistro?: boolean } = {}): ResultadoSesion {
+  const r = resolverUsuario(req, { env: { ...env, TILA_AUTH_MODE: "strict" }, permitirAlcanceRegistro: op.permitirAlcanceRegistro === true });
   if (r.userId && r.fuente !== "legacy-header") return { ok: true, userId: r.userId };
   return {
     ok: false,

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { resolverUsuario } from "../../../../../lib/auth/sesion";
+import { suspenderEmpresasDeTitular } from "../../../../../lib/empresas/adminEmpresas";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -111,6 +112,12 @@ export async function PATCH(
     return NextResponse.json({ error: "Error al actualizar estado" }, { status: 500 });
   }
 
-  console.log("[admin/usuarios/[id]/estado] ✅ accion:", accion, "| target:", targetId);
-  return NextResponse.json({ ok: true });
+  // Titular suspendido/rechazado/eliminado → sus empresas aprobadas quedan suspendidas hasta que un admin lo resuelva
+  // (decisión de negocio 2026-10-10). No borra nada. Si falla (p. ej. módulo sin migrar), la suspensión de la cuenta vale
+  // igual y autorizarEmpresa ya las trata como suspendidas.
+  const emp = await suspenderEmpresasDeTitular(supabaseAdmin, targetId, String(caller.id), accion);
+  if (!emp.ok) console.warn("[admin/usuarios/[id]/estado] no se pudieron marcar las empresas del titular:", targetId);
+
+  console.log("[admin/usuarios/[id]/estado] ✅ accion:", accion, "| target:", targetId, "| empresas suspendidas:", emp.empresas.length);
+  return NextResponse.json({ ok: true, empresas_suspendidas: emp.empresas });
 }
