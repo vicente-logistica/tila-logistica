@@ -8,6 +8,8 @@ import ChatAsistencia from "../components/ChatAsistencia";
 import ChatToast from "../components/ChatToast";
 import ConfiguracionComisiones from "../components/ConfiguracionComisiones";
 import ConfiguracionOperativa from "../components/ConfiguracionOperativa";
+import ModuloEmpresas from "../components/admin/ModuloEmpresas";
+import { useModuloEmpresas } from "../hooks/useMisEmpresas";
 import { markChatMessagesAsKnown, notifyChatMessage } from "../utils/chatSound";
 import { iniciarPollingVisible } from "../lib/pollingVisible";
 
@@ -1184,10 +1186,13 @@ type ModuloAdmin =
   | "reportes"
   | "historial"
   | "chats"
-  | "comisiones";
+  | "comisiones"
+  | "empresas";
 
 export default function AdminPage() {
   const { autorizado } = useProtegerRuta("admin");
+  // Módulo de empresas: con TILA_MODULO_EMPRESAS=off no aparece nada nuevo en el panel.
+  const moduloEmpresas = useModuloEmpresas();
 
   const [cargas, setCargas] = useState<any[]>([]);
   const [paradasPorCarga, setParadasPorCarga] = useState<Record<string, any[]>>({});
@@ -1645,7 +1650,23 @@ export default function AdminPage() {
           className={`px-3 py-3 rounded-2xl font-black text-sm transition ${moduloActivo === "comisiones" ? "bg-green-900/40 border border-green-400 text-white" : "bg-zinc-900 border border-zinc-700 text-zinc-400 hover:text-white"}`}>
           Configuración
         </button>
+        {moduloEmpresas.dadora && (
+          <button type="button" onClick={() => setModuloActivo("empresas")}
+            className={`px-3 py-3 rounded-2xl font-black text-sm transition ${moduloActivo === "empresas" ? "bg-yellow-900/40 border border-yellow-400 text-white" : "bg-zinc-900 border border-zinc-700 text-zinc-400 hover:text-white"}`}>
+            Empresas
+          </button>
+        )}
       </section>
+
+      {/* Verificación de empresas — el servidor exige sesión firmada y rol admin */}
+      {moduloActivo === "empresas" && moduloEmpresas.dadora && (
+      <section className="bg-zinc-900 border border-yellow-400 rounded-3xl p-6 mb-8">
+        <BotonVolverInicio />
+        <h2 className="text-3xl font-black text-yellow-400 mb-2">Empresas</h2>
+        <p className="text-zinc-500 text-sm mb-5">Verificación de datos y documentación de empresas.</p>
+        <ModuloEmpresas />
+      </section>
+      )}
 
       {/* Configuración de comisiones — el servidor verifica rol admin en GET y PUT */}
       {moduloActivo === "comisiones" && (

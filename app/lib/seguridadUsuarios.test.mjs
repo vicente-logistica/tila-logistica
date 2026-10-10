@@ -100,7 +100,13 @@ test("ningún código fuera de app/api escribe `usuarios` con la clave anon (sal
   const escriben = archivos(RAIZ_APP)
     .filter((f) => escritura.test(readFileSync(f, "utf8")))
     .map((f) => f.slice(RAIZ_APP.length + 1).replace(/\\/g, "/"));
-  assert.deepEqual(escriben, ["lib/estadoChofer.ts"], "estadoChofer.ts recibe el cliente service role desde /api/chofer/estado");
+  assert.deepEqual(escriben, ["lib/empresas/registroDadora.ts", "lib/estadoChofer.ts"],
+    "estadoChofer.ts recibe el cliente service role desde /api/chofer/estado; registroDadora.ts, desde /api/empresas/registro-dadora");
+  // Esos módulos de servidor nunca pueden terminar en el navegador (ningún componente cliente los importa).
+  for (const f of archivos(RAIZ_APP)) {
+    const src = readFileSync(f, "utf8");
+    if (/^\s*["']use client["']/.test(src)) assert.doesNotMatch(src, /estadoChofer["'.]|registroDadora/, `${f} es de cliente e importa un módulo de servidor`);
+  }
   for (const f of ["panel-chofer/page.tsx", "viaje-activo/page.tsx"]) {
     assert.match(readFileSync(join(RAIZ_APP, f), "utf8"), /actualizarEstadoChofer\(/, `${f} usa /api/chofer/estado`);
   }

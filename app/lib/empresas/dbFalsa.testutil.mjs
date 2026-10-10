@@ -3,7 +3,10 @@
 // Registra cada consulta (tabla, operación, filtros) para poder verificar el AISLAMIENTO entre empresas.
 import crypto from "node:crypto";
 
-export function crearDb(tablas = {}, { fallarEn = new Set() } = {}) {
+// Opciones:
+//   fallarEn: Set de "tabla" o "tabla:operación" (select/insert/update/upsert/delete) que devuelven error.
+//   unicos:   { tabla: [["col"], ["col1","col2"]] } → un INSERT que repite esas columnas devuelve 23505 (como Postgres).
+export function crearDb(tablas = {}, { fallarEn = new Set(), unicos = {} } = {}) {
   const T = {};
   for (const [k, v] of Object.entries(tablas)) T[k] = v.map((f) => ({ ...f }));
   const log = [];
@@ -31,7 +34,7 @@ export function crearDb(tablas = {}, { fallarEn = new Set() } = {}) {
     proy(r, cols) { if (!cols || cols === "*") return { ...r }; const o = {}; for (const c of cols.split(",").map((s) => s.trim())) o[c] = r[c]; return o; }
     async run() {
       log.push({ tabla: this.tabla, op: this.op, filtros: this.f.map((x) => ({ ...x })), valores: this.v });
-      if (fallarEn.has(this.tabla)) return { data: null, error: { message: "falla simulada" } };
+      if (fallarEn.has(this.tabla) || fallarEn.has(`${this.tabla}:${this.op}`)) return { data: null, error: { message: "falla simulada" } };
       if (!T[this.tabla]) return { data: null, error: { code: "PGRST205", message: `tabla ${this.tabla} inexistente` } };
       const filas = T[this.tabla];
       if (this.op === "select") {
@@ -46,7 +49,15 @@ export function crearDb(tablas = {}, { fallarEn = new Set() } = {}) {
       }
       if (this.op === "insert") {
         const nuevas = (Array.isArray(this.v) ? this.v : [this.v]).map((x) => ({ id: x.id ?? crypto.randomUUID(), ...x }));
+        for (const grupo of unicos[this.tabla] ?? []) {
+          for (const n of nuevas) {
+            if (filas.some((f) => grupo.every((c) => String(f[c]) === String(n[c])))) {
+              return { data: null, error: { code: "23505", message: `duplicate key value violates unique constraint (${grupo.join(", ")})` } };
+            }
+          }
+        }
         filas.push(...nuevas);
+        if (this.ret && this.uno) return { data: this.proy(nuevas[0], this.ret), error: null };
         return { data: this.ret ? nuevas.map((x) => this.proy(x, this.ret)) : null, error: null };
       }
       if (this.op === "upsert") {

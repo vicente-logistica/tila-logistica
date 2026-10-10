@@ -1,8 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { useModuloEmpresas } from "../hooks/useMisEmpresas";
 
 export default function CrearCuentaPage() {
+  // Con el módulo de empresas apagado la pantalla es idéntica a la de siempre.
+  const { dadora } = useModuloEmpresas();
   return (
     <main className="min-h-screen bg-black text-white flex flex-col items-center justify-center px-4 py-8 overflow-hidden">
       <section className="w-full max-w-3xl flex flex-col items-center text-center">
@@ -25,8 +28,17 @@ export default function CrearCuentaPage() {
             href="/registro-cliente"
             className="block w-full bg-yellow-400 hover:bg-yellow-500 text-black text-center font-black text-2xl py-5 rounded-3xl transition hover:scale-105"
           >
-            REGISTRARME COMO CLIENTE
+            {dadora ? "DADOR DE CARGAS · PARTICULAR" : "REGISTRARME COMO CLIENTE"}
           </Link>
+
+          {dadora && (
+            <Link
+              href="/registro-empresa"
+              className="block w-full bg-yellow-400 hover:bg-yellow-500 text-black text-center font-black text-2xl py-5 rounded-3xl transition hover:scale-105"
+            >
+              DADOR DE CARGAS · EMPRESA
+            </Link>
+          )}
 
           <Link
             href="/registro-chofer"

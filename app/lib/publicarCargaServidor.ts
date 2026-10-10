@@ -1,4 +1,5 @@
 import { leerConfiguracionComisiones } from "./configuracionComisiones.ts";
+import { autorizarEmpresa } from "./empresas/autorizarEmpresa.ts";
 import { cotizarCarga, camposEconomicosCarga, TIPOS_VEHICULO_VALIDOS } from "./cotizacion.ts";
 import type { ResultadoRutaPublicacion } from "./geo/rutaPublicacion.ts";
 
@@ -27,6 +28,14 @@ export interface DependenciasPublicar {
   db: ClienteDb;
   obtenerRuta: (direcciones: string[]) => Promise<ResultadoRutaPublicacion>;
   ahora?: () => Date;
+  /**
+   * Publicar EN NOMBRE DE UNA EMPRESA DADORA (módulo de empresas). Solo se usa si el body trae `empresa_id`;
+   * sin `empresa_id` la publicación es idéntica a la de siempre y no consulta ninguna tabla nueva.
+   *   habilitado    → TILA_MODULO_EMPRESAS distinto de "off".
+   *   userIdSesion  → usuario de la SESIÓN FIRMADA (requerirSesion). Tiene que coincidir con el usuario del pedido:
+   *                   con solo x-user-id no se puede atribuir una carga a una empresa.
+   */
+  empresa?: { habilitado: boolean; userIdSesion: string | null };
 }
 type Respuesta = { status: number; body: Record<string, unknown> };
 
@@ -57,8 +66,20 @@ export async function procesarPublicacion(
   if (body === BODY_JSON_INVALIDO) return error(400, "Body JSON inválido");
   const {
     origen, destino, tipo_vehiculo, tipo_carroceria, categoria_legal,
-    peso, tipo_carga, detalles, km_estimados, paradas_intermedias,
+    peso, tipo_carga, detalles, km_estimados, paradas_intermedias, empresa_id,
   } = (body ?? {}) as Record<string, unknown>;
+
+  // ── 2b. Empresa dadora (opcional). Se valida ANTES de llamar a Google y de insertar nada. ─
+  let empresaClienteId: string | null = null;
+  if (empresa_id !== undefined && empresa_id !== null) {
+    if (!deps.empresa?.habilitado) return error(400, "Publicar en nombre de una empresa no está disponible.");
+    if (!deps.empresa.userIdSesion || deps.empresa.userIdSesion !== userId) {
+      return error(401, "Para publicar en nombre de una empresa necesitás una sesión segura: cerrá sesión y volvé a ingresar.");
+    }
+    const a = await autorizarEmpresa(db, deps.empresa.userIdSesion, empresa_id, "publicar_cargas");
+    if (!a.ok) return error(a.status, a.error);
+    empresaClienteId = a.empresa.id;
+  }
 
   if (!origen || typeof origen !== "string" || !origen.trim()) return error(400, "Campo obligatorio: origen");
   if (!destino || typeof destino !== "string" || !destino.trim()) return error(400, "Campo obligatorio: destino");
@@ -151,6 +172,8 @@ export async function procesarPublicacion(
       precio_cliente:      economicos.precio_cliente,
       pago_chofer:         economicos.pago_chofer,
       comision_plataforma: economicos.comision_plataforma,
+      // ── Empresa dadora: solo si se autorizó arriba (la columna no se envía en publicaciones particulares) ─
+      ...(empresaClienteId ? { empresa_cliente_id: empresaClienteId } : {}),
     }])
     .select()
     .single();

@@ -8,6 +8,7 @@ import MapaTILA, { ResumenRuta } from "../components/MapaTILA";
 import ChatAsistencia from "../components/ChatAsistencia";
 import ChatToast from "../components/ChatToast";
 import BotonCerrarSesion from "../components/BotonCerrarSesion";
+import TarjetaEmpresaDadora from "../components/TarjetaEmpresaDadora";
 import { markChatMessagesAsKnown, notifyChatMessage } from "../utils/chatSound";
 import { registrarBackButtonInterceptor } from "../utils/backButtonInterceptor";
 import { labelVehiculo, VehiculoRow } from "../lib/vehiculos";
@@ -905,6 +906,9 @@ export default function PanelClientePage() {
           <BotonCerrarSesion />
         </div>
       </div>
+
+      {/* Empresa dadora (módulo de empresas; con el módulo apagado no muestra nada) */}
+      <TarjetaEmpresaDadora />
 
       {/* Soporte */}
       <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-3 mb-5 flex items-center gap-2 flex-wrap">

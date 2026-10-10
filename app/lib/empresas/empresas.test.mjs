@@ -335,15 +335,20 @@ test("los estados activos coinciden con la app y con los índices de la migraci�
   const idx = /cargas_un_viaje_activo_por_vehiculo[\s\S]*?estado IN \(([^)]*)\)/.exec(mig)[1];
   assert.deepEqual([...idx.matchAll(/'([^']+)'/g)].map((m) => m[1]).sort(), [...ESTADOS_VIAJE_ACTIVOS].sort());
 });
-test("compatibilidad: ninguna ruta ni pantalla existente importa todavía el módulo (fase 2 = solo bibliotecas)", () => {
-  const ref = /lib\/empresas\/|lib\/auth\/requerirSesion/;
+// Fase 3: los únicos puntos de integración con código EXISTENTE son la publicación de cargas (atribución a una empresa
+// dadora, con sesión firmada) y su lógica. Cualquier otro archivo existente que importe el módulo es un cambio no previsto.
+const INTEGRACIONES_PERMITIDAS = ["app/api/cargas/publicar/route.ts", "app/lib/publicarCargaServidor.ts"];
+test("compatibilidad: fuera de las rutas nuevas, solo la publicación de cargas importa el módulo de servidor", () => {
+  const ref = /(lib\/|["']\.\/)empresas\/|requerirSesion/;
+  const encontrados = [];
   const revisar = (dir) => {
     for (const n of readdirSync(join(RAIZ, dir), { withFileTypes: true })) {
       const p = `${dir}/${n.name}`;
       if (n.isDirectory()) { if (!["node_modules", "empresas"].includes(n.name)) revisar(p); continue; }
       if (!/\.(ts|tsx)$/.test(n.name) || p.startsWith("app/lib/empresas/") || p === "app/lib/auth/requerirSesion.ts") continue;
-      assert.doesNotMatch(readFileSync(join(RAIZ, p), "utf8"), ref, p);
+      if (ref.test(readFileSync(join(RAIZ, p), "utf8"))) encontrados.push(p);
     }
   };
   revisar("app");
+  assert.deepEqual(encontrados.sort(), [...INTEGRACIONES_PERMITIDAS].sort());
 });

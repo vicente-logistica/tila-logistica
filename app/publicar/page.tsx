@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useProtegerRuta } from "../hooks/useProtegerRuta";
 import BotonCerrarSesion from "../components/BotonCerrarSesion";
+import SelectorEmpresaPublicacion from "../components/SelectorEmpresaPublicacion";
 
 const SOPORTE_WHATSAPP = "5491158689383";
 const SOPORTE_EMAIL = "contacto@tilalogistica.com";
@@ -57,6 +58,8 @@ export default function PublicarPage() {
 
   const [origen, setOrigen] = useState("");
   const [destino, setDestino] = useState("");
+  // Empresa dadora en cuyo nombre se publica (null = particular, como siempre). La valida el servidor.
+  const [empresaId, setEmpresaId] = useState<string | null>(null);
   const [paradasIntermedias, setParadasIntermedias] = useState<string[]>([]);
 
   const [categoriaLegal, setCategoriaLegal] = useState("");
@@ -215,6 +218,7 @@ export default function PublicarPage() {
         detalles:           presentacion,
         km_estimados:       kilometros,
         paradas_intermedias: paradasValidas,
+        ...(empresaId ? { empresa_id: empresaId } : {}),
       }),
     });
 
@@ -261,6 +265,9 @@ export default function PublicarPage() {
         </div>
 
         <div className="grid gap-6">
+
+          {/* Publicar como empresa dadora (solo si el usuario pertenece a una; si no, no se muestra) */}
+          <SelectorEmpresaPublicacion alCambiarEmpresa={setEmpresaId} alElegirDeposito={setOrigen} />
 
           {/* Ruta */}
           <div className="bg-zinc-900 border border-zinc-800 rounded-3xl p-6 space-y-4">

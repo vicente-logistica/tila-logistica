@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { obtenerRutaPublicacion } from "../../../lib/geo/rutaPublicacion";
 import { procesarPublicacion, BODY_JSON_INVALIDO } from "../../../lib/publicarCargaServidor";
+import { requerirSesion } from "../../../lib/auth/requerirSesion";
+import { dadoraHabilitada } from "../../../lib/empresas/modulo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,8 +32,15 @@ export async function POST(req: Request) {
     body = await req.json();
   } catch { /* queda BODY_JSON_INVALIDO */ }
 
+  // Publicar en nombre de una empresa dadora exige además la sesión firmada (no alcanza con x-user-id).
+  // Sin `empresa_id` en el body, esto no cambia nada de la publicación particular.
+  const sesion = requerirSesion(req);
   const r = await procesarPublicacion(
-    { db: supabaseAdmin, obtenerRuta: (direcciones) => obtenerRutaPublicacion(direcciones, apiKey) },
+    {
+      db: supabaseAdmin,
+      obtenerRuta: (direcciones) => obtenerRutaPublicacion(direcciones, apiKey),
+      empresa: { habilitado: dadoraHabilitada(), userIdSesion: sesion.ok ? sesion.userId : null },
+    },
     req.headers.get("x-user-id"),
     body,
   );
