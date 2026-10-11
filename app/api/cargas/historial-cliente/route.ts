@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { resolverUsuario } from "../../../lib/auth/sesion";
+import { requerirSesion } from "../../../lib/auth/requerirSesion";
+import { motivoBloqueoCuenta, cuentaSuspendida } from "../../../lib/estadoCuenta";
+import { registrarAuditoria } from "../../../lib/auditoria";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,7 +26,7 @@ export async function GET(req: Request) {
   // ── 2. Verificar usuario en BD ────────────────────────────────────────────
   const { data: usuario, error: userError } = await supabaseAdmin
     .from("usuarios")
-    .select("id, rol")
+    .select("id, rol, eliminado, estado_aprobacion")
     .eq("id", userId)
     .single();
 
@@ -33,6 +36,21 @@ export async function GET(req: Request) {
 
   if (usuario.rol !== "cliente") {
     return NextResponse.json({ error: "Prohibido: solo clientes pueden acceder a esta ruta" }, { status: 403 });
+  }
+
+  // Consultar el historial es "en curso": un cliente SUSPENDIDO puede verlo solo con sesión FIRMADA de su cuenta, y queda
+  // auditado. Una cuenta eliminada no.
+  const bloqueo = motivoBloqueoCuenta(usuario, "en_curso");
+  if (bloqueo) return NextResponse.json({ error: bloqueo }, { status: 403 });
+  if (cuentaSuspendida(usuario)) {
+    const sesion = requerirSesion(req);
+    if (!sesion.ok || sesion.userId !== String(userId)) {
+      return NextResponse.json({ error: "Se requiere una sesión segura: cerrá sesión y volvé a iniciarla." }, { status: 401 });
+    }
+    await registrarAuditoria(supabaseAdmin, {
+      usuario_id: String(userId), rol: "cliente", accion: "ver_historial", recurso: "cargas",
+      estado_cuenta: usuario.estado_aprobacion ?? null, fuente_sesion: "sesion_firmada",
+    });
   }
 
   // ── 3. Consultar cargas del cliente ───────────────────────────────────────

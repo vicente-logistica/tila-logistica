@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { resolverUsuario } from "../../../../lib/auth/sesion";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -26,7 +27,7 @@ export async function PATCH(
   const { id: targetId } = await params;
 
   // ── 1. Verificar caller ────────────────────────────────────────────────────
-  const callerId = req.headers.get("x-user-id");
+  const callerId = resolverUsuario(req).userId;
   if (!callerId) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
   const { data: caller } = await supabaseAdmin

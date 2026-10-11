@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { MercadoPagoConfig, Preference } from "mercadopago";
 import { createClient } from "@supabase/supabase-js";
+import { resolverUsuario } from "../../../lib/auth/sesion";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,7 +17,7 @@ const supabaseAdmin = createClient(_prefSupabaseUrl, _prefServiceRoleKey);
 export async function POST(req: Request) {
   try {
     // ── 1. Autenticación: leer x-user-id del header ──────────────────────────
-    const userId = req.headers.get("x-user-id");
+    const userId = resolverUsuario(req).userId;
     if (!userId) {
       console.error("[MP] ❌ crear-preferencia — falta x-user-id en headers");
       return NextResponse.json({ error: "No autorizado" }, { status: 401 });

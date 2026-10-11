@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import bcrypt from "bcryptjs";
+import { resolverUsuario } from "../../../lib/auth/sesion";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,7 +22,7 @@ function generarPasswordTemporal(): string {
 export async function POST(req: Request) {
   try {
     // ── 1. Verificar que quien llama es admin ─────────────────────────────────
-    const adminId = req.headers.get("x-user-id");
+    const adminId = resolverUsuario(req).userId;
     if (!adminId) {
       return NextResponse.json({ error: "No autorizado" }, { status: 401 });
     }

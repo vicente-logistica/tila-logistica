@@ -66,7 +66,8 @@ function baseFalsa(usuarios) {
   };
   return { db, updates };
 }
-const USUARIOS = { "ch-1": { id: "ch-1", rol: "chofer", eliminado: false }, "cl-1": { id: "cl-1", rol: "cliente" }, "ad-1": { id: "ad-1", rol: "admin" }, "ch-baja": { id: "ch-baja", rol: "chofer", eliminado: true } };
+// Chofer en línea = cuenta aprobada (lo exige el login y ahora también /api/chofer/estado al pasar a online).
+const USUARIOS = { "ch-1": { id: "ch-1", rol: "chofer", eliminado: false, estado_aprobacion: "aprobado" }, "cl-1": { id: "cl-1", rol: "cliente" }, "ad-1": { id: "ad-1", rol: "admin" }, "ch-baja": { id: "ch-baja", rol: "chofer", eliminado: true } };
 
 test("estado chofer: el UPDATE es SIEMPRE sobre la fila del propio usuario y sólo con columnas permitidas", async () => {
   const { db, updates } = baseFalsa(USUARIOS);

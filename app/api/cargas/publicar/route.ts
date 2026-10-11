@@ -4,6 +4,7 @@ import { obtenerRutaPublicacion } from "../../../lib/geo/rutaPublicacion";
 import { procesarPublicacion, BODY_JSON_INVALIDO } from "../../../lib/publicarCargaServidor";
 import { requerirSesion } from "../../../lib/auth/requerirSesion";
 import { dadoraHabilitada } from "../../../lib/empresas/modulo";
+import { resolverUsuario } from "../../../lib/auth/sesion";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -41,7 +42,7 @@ export async function POST(req: Request) {
       obtenerRuta: (direcciones) => obtenerRutaPublicacion(direcciones, apiKey),
       empresa: { habilitado: dadoraHabilitada(), userIdSesion: sesion.ok ? sesion.userId : null },
     },
-    req.headers.get("x-user-id"),
+    resolverUsuario(req).userId,
     body,
   );
   return NextResponse.json(r.body, { status: r.status });

@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { esReferenciaEvidencia } from "../../../lib/archivosPrivados";
 import { baseStorage } from "../../../lib/almacenSupabase";
+import { resolverUsuario } from "../../../lib/auth/sesion";
+import { motivoBloqueoCuenta } from "../../../lib/estadoCuenta";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,18 +36,20 @@ const ESTADOS_OPERATIVOS = [
 
 export async function POST(req: Request) {
   // ── 1. Verificar caller ────────────────────────────────────────────────────
-  const userId = req.headers.get("x-user-id");
+  const userId = resolverUsuario(req).userId;
   if (!userId) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
   const { data: usuario } = await supabaseAdmin
     .from("usuarios")
-    .select("id, rol")
+    .select("id, rol, eliminado, estado_aprobacion")
     .eq("id", userId)
     .maybeSingle();
 
   if (!usuario || usuario.rol !== "chofer") {
     return NextResponse.json({ error: "No autorizado" }, { status: 403 });
   }
+  // Operación EN CURSO: se permite terminar lo ya aceptado aunque la cuenta esté suspendida; una eliminada no.
+  { const bloqueo = motivoBloqueoCuenta(usuario, "en_curso"); if (bloqueo) return NextResponse.json({ error: bloqueo }, { status: 403 }); }
 
   // ── 2. Leer body ───────────────────────────────────────────────────────────
   let body: any;

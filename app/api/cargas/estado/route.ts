@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { resolverUsuario } from "../../../lib/auth/sesion";
+import { motivoBloqueoCuenta } from "../../../lib/estadoCuenta";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,7 +26,7 @@ const TRANSICIONES_VALIDAS: Record<string, string> = {
 
 export async function PATCH(req: Request) {
   // ── 1. Leer x-user-id ────────────────────────────────────────────────────
-  const userId = req.headers.get("x-user-id");
+  const userId = resolverUsuario(req).userId;
   if (!userId) {
     return NextResponse.json({ error: "No autorizado: falta x-user-id" }, { status: 401 });
   }
@@ -32,7 +34,7 @@ export async function PATCH(req: Request) {
   // ── 2. Verificar usuario en BD ────────────────────────────────────────────
   const { data: usuario, error: userError } = await supabaseAdmin
     .from("usuarios")
-    .select("id, rol")
+    .select("id, rol, eliminado, estado_aprobacion")
     .eq("id", userId)
     .single();
 
@@ -43,6 +45,8 @@ export async function PATCH(req: Request) {
   if (usuario.rol !== "chofer" && usuario.rol !== "admin") {
     return NextResponse.json({ error: "Prohibido: rol no autorizado" }, { status: 403 });
   }
+  // Operación EN CURSO: se permite terminar lo ya aceptado aunque la cuenta esté suspendida; una eliminada no.
+  { const bloqueo = motivoBloqueoCuenta(usuario, "en_curso"); if (bloqueo) return NextResponse.json({ error: bloqueo }, { status: 403 }); }
 
   // ── 3. Leer body ──────────────────────────────────────────────────────────
   let carga_id: unknown;

@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { resolverUsuario } from "../../../lib/auth/sesion";
+import { requerirSesion } from "../../../lib/auth/requerirSesion";
+import { motivoBloqueoCuenta, cuentaSuspendida } from "../../../lib/estadoCuenta";
+import { registrarAuditoria } from "../../../lib/auditoria";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,15 +19,23 @@ const supabaseAdmin = createClient(_url, _roleKey);
 const ESTADOS_CANCELABLES = ["pendiente", "Chofer asignado", "En camino"];
 
 export async function POST(req: Request) {
-  const userId = req.headers.get("x-user-id");
+  const userId = resolverUsuario(req).userId;
   if (!userId) return NextResponse.json({ error: "No autorizado: falta x-user-id" }, { status: 401 });
 
   const { data: usuario, error: userError } = await supabaseAdmin
-    .from("usuarios").select("id, rol").eq("id", userId).single();
+    .from("usuarios").select("id, rol, eliminado, estado_aprobacion").eq("id", userId).single();
   if (userError || !usuario)
     return NextResponse.json({ error: "No autorizado: usuario no encontrado" }, { status: 401 });
   if (usuario.rol !== "cliente")
     return NextResponse.json({ error: "Prohibido: solo clientes pueden cancelar por esta ruta" }, { status: 403 });
+  // Cancelar es "en curso": un cliente SUSPENDIDO puede cancelar sus cargas, pero solo con sesión FIRMADA de esa misma
+  // cuenta (nunca por el header) y queda auditado. Una cuenta eliminada no.
+  const bloqueo = motivoBloqueoCuenta(usuario, "en_curso");
+  if (bloqueo) return NextResponse.json({ error: bloqueo }, { status: 403 });
+  const suspendido = cuentaSuspendida(usuario);
+  const sesion = suspendido ? requerirSesion(req) : null;
+  if (suspendido && (!sesion?.ok || sesion.userId !== String(userId)))
+    return NextResponse.json({ error: "Se requiere una sesión segura: cerrá sesión y volvé a iniciarla." }, { status: 401 });
 
   let carga_id: unknown;
   try { ({ carga_id } = await req.json()); } catch {
@@ -59,6 +71,14 @@ export async function POST(req: Request) {
   if (updateError) {
     console.error("[cancelar-cliente] error UPDATE:", updateError.message);
     return NextResponse.json({ error: "Error al cancelar el viaje" }, { status: 500 });
+  }
+
+  if (suspendido) {
+    await registrarAuditoria(supabaseAdmin, {
+      usuario_id: String(userId), rol: "cliente", accion: "cancelar_carga", recurso: `carga:${carga.id}`,
+      estado_cuenta: usuario.estado_aprobacion ?? null, fuente_sesion: "sesion_firmada",
+      detalle: { estado_anterior: carga.estado, pago_estado: carga.pago_estado ?? null },
+    });
   }
 
   return NextResponse.json({ ok: true });

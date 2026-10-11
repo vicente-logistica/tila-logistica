@@ -1,4 +1,4 @@
-import { documentacionFirmada, firmarReferencias, type AlmacenPrivado } from "./archivosPrivados.ts";
+import { documentacionFirmada, firmarReferencias, deLaCarga, SEGUNDOS_URL_FIRMADA, type AlmacenPrivado } from "./archivosPrivados.ts";
 
 /**
  * Lecturas del PANEL ADMIN de archivos privados: documentación de un chofer y evidencias de un viaje, con URLs firmadas.
@@ -41,9 +41,9 @@ export async function procesarEvidenciasAdmin(db: ClienteDb, almacen: AlmacenPri
   const ev = await db.from("viaje_evidencias").select("*").eq("carga_id", id).order("created_at", { ascending: true });
   if (ev.error) return falla(500, "Error al cargar evidencias");
   const filas = (ev.data ?? []) as Array<Record<string, unknown> & { foto_url?: string | null }>;
-  const firmadas = await firmarReferencias(almacen, base, filas.map((x) => x.foto_url ?? null));
+  const firmadas = await firmarReferencias(almacen, base, filas.map((x) => x.foto_url ?? null), SEGUNDOS_URL_FIRMADA, deLaCarga(id));
   return {
     status: 200,
-    body: { evidencias: filas.map((x) => ({ ...x, foto_url: x.foto_url ? (firmadas.get(x.foto_url) ?? x.foto_url) : null })) },
+    body: { evidencias: filas.map((x) => ({ ...x, foto_url: x.foto_url ? ((firmadas.get(x.foto_url) ?? x.foto_url) || null) : null })) },
   };
 }

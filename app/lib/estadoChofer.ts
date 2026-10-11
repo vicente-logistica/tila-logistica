@@ -1,3 +1,5 @@
+import { motivoBloqueoCuenta } from "./estadoCuenta.ts";
+
 /**
  * Escrituras que el chofer hace sobre su PROPIA fila de `usuarios`: estado online, navegador
  * preferido y señal/batería. Antes se hacían desde el navegador con la clave anon (política
@@ -78,12 +80,18 @@ export async function procesarPatchEstadoChofer(db: ClienteDb, userId: string | 
   Promise<{ status: number; body: Record<string, unknown> }> {
   if (!userId) return { status: 401, body: { error: "No autorizado" } };
   const { data: usuario, error: errUsuario } = await db
-    .from("usuarios").select("id, rol, eliminado").eq("id", userId).maybeSingle();
+    .from("usuarios").select("id, rol, eliminado, estado_aprobacion").eq("id", userId).maybeSingle();
   if (errUsuario || !usuario) return { status: 401, body: { error: "No autorizado" } };
   if (usuario.rol !== "chofer" || usuario.eliminado) return { status: 403, body: { error: "Prohibido" } };
 
   const v = validarCambiosEstadoChofer(body, ahora);
   if (!v.ok) return { status: 400, body: { error: v.error } };
+  // Ponerse EN LÍNEA es una operación nueva: solo un chofer aprobado (una sesión vieja de una cuenta suspendida no alcanza).
+  // Pasar a fuera de línea, batería o señal siguen permitidos.
+  if (v.cambios.online === true) {
+    const bloqueo = motivoBloqueoCuenta(usuario, "nueva");
+    if (bloqueo) return { status: 403, body: { error: bloqueo } };
+  }
 
   const { error } = await db.from("usuarios").update(v.cambios).eq("id", userId);
   if (error) return { status: 500, body: { error: "No se pudo actualizar el estado" } };

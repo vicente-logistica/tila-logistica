@@ -7,6 +7,7 @@ import {
 } from "../../../lib/geo/calculoDistanciaCarga";
 import { CONCURRENCIA_MAXIMA_DIRECTIONS } from "../../../lib/geo/config";
 import { leerRadioMatching } from "../../../lib/configuracionRadio";
+import { resolverUsuario } from "../../../lib/auth/sesion";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -50,7 +51,7 @@ interface ResultadoDistanciaCarga {
 
 export async function POST(req: Request) {
   // ── 1. Auth: mismo patrón que /api/cargas/disponibles ─────────────────────
-  const userId = req.headers.get("x-user-id");
+  const userId = resolverUsuario(req).userId;
   if (!userId) return NextResponse.json({ error: "missing x-user-id" }, { status: 401 });
 
   const { data: usuario, error: userError } = await supabaseAdmin

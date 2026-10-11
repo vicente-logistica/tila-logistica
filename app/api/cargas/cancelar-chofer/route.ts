@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { resolverUsuario } from "../../../lib/auth/sesion";
+import { motivoBloqueoCuenta } from "../../../lib/estadoCuenta";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,15 +17,17 @@ const supabaseAdmin = createClient(_url, _roleKey);
 const ESTADOS_CANCELABLES = ["Chofer asignado", "En camino"];
 
 export async function POST(req: Request) {
-  const userId = req.headers.get("x-user-id");
+  const userId = resolverUsuario(req).userId;
   if (!userId) return NextResponse.json({ error: "No autorizado: falta x-user-id" }, { status: 401 });
 
   const { data: usuario, error: userError } = await supabaseAdmin
-    .from("usuarios").select("id, rol").eq("id", userId).single();
+    .from("usuarios").select("id, rol, eliminado, estado_aprobacion").eq("id", userId).single();
   if (userError || !usuario)
     return NextResponse.json({ error: "No autorizado: usuario no encontrado" }, { status: 401 });
   if (usuario.rol !== "chofer")
     return NextResponse.json({ error: "Prohibido: solo choferes pueden cancelar por esta ruta" }, { status: 403 });
+  // Operación EN CURSO: se permite terminar lo ya aceptado aunque la cuenta esté suspendida; una eliminada no.
+  { const bloqueo = motivoBloqueoCuenta(usuario, "en_curso"); if (bloqueo) return NextResponse.json({ error: bloqueo }, { status: 403 }); }
 
   let carga_id: unknown;
   try { ({ carga_id } = await req.json()); } catch {

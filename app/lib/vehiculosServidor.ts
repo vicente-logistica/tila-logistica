@@ -1,5 +1,5 @@
 // Independiente del módulo de empresas: lo usan el chofer independiente y el cliente con el módulo apagado.
-import { firmarReferencias, type AlmacenPrivado } from "./archivosPrivados.ts";
+import { firmarReferencias, delChofer, SEGUNDOS_URL_FIRMADA, type AlmacenPrivado } from "./archivosPrivados.ts";
 
 type ClienteDb = { from: (tabla: string) => any }; // eslint-disable-line @typescript-eslint/no-explicit-any
 const RE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -64,10 +64,10 @@ export async function procesarMisVehiculos(db: ClienteDb, userId: string,
   let vehiculos = (v.data ?? []).filter((x: { chofer_id?: unknown }) => String(x.chofer_id) === userId);
   if (archivos) {
     const refs = vehiculos.flatMap((x: Record<string, unknown>) => CAMPOS_ARCHIVO_VEHICULO.map((c) => x[c] as string | null));
-    const firmadas = await firmarReferencias(archivos.almacen, archivos.base, refs);
+    const firmadas = await firmarReferencias(archivos.almacen, archivos.base, refs, SEGUNDOS_URL_FIRMADA, delChofer(userId));
     vehiculos = vehiculos.map((x: Record<string, unknown>) => {
       const y = { ...x };
-      for (const c of CAMPOS_ARCHIVO_VEHICULO) if (typeof y[c] === "string" && y[c]) y[c] = firmadas.get(y[c] as string) ?? y[c];
+      for (const c of CAMPOS_ARCHIVO_VEHICULO) if (typeof y[c] === "string" && y[c]) y[c] = (firmadas.get(y[c] as string) ?? y[c]) || null;
       return y;
     });
   }

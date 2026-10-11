@@ -347,6 +347,8 @@ const INTEGRACIONES_PERMITIDAS = [
   "app/api/chofer/documentacion/route.ts", "app/api/chofer/archivos/subida/route.ts", "app/api/cargas/evidencia/subida/route.ts",
   "app/api/admin/choferes/[id]/documentacion/route.ts", "app/api/admin/evidencias/route.ts",
   "app/api/admin/usuarios/[id]/estado/route.ts",
+  // Cliente suspendido: historial y cancelación solo con sesión firmada y auditoría (revisión final pre-fase 5).
+  "app/api/cargas/cancelar-cliente/route.ts", "app/api/cargas/historial-cliente/route.ts",
 ];
 test("compatibilidad: fuera de las rutas nuevas, solo la publicación de cargas importa el módulo de servidor", () => {
   const ref = /(lib\/|["']\.\/)empresas\/|requerirSesion/;

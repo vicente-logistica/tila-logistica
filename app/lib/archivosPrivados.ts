@@ -86,11 +86,12 @@ export interface AlmacenPrivado {
  * sigue siendo verdadero (los paneles usan la presencia para habilitar al chofer).
  */
 export async function firmarReferencias(almacen: AlmacenPrivado, base: string, urls: Array<string | null | undefined>,
-  segundos = SEGUNDOS_URL_FIRMADA): Promise<Map<string, string>> {
+  segundos = SEGUNDOS_URL_FIRMADA, permitida: (r: { bucket: BucketPrivado; ruta: string }) => boolean = () => true): Promise<Map<string, string>> {
   const porBucket = new Map<BucketPrivado, Set<string>>();
   for (const url of urls) {
     const r = refDesdeUrl(url, base);
-    if (!r) continue;
+    // Solo se firma lo que pertenece al dueño del registro (una fila vieja que apunte al archivo de OTRO no sirve para leerlo).
+    if (!r || !permitida(r)) continue;
     if (!porBucket.has(r.bucket)) porBucket.set(r.bucket, new Set());
     porBucket.get(r.bucket)!.add(r.ruta);
   }
@@ -107,6 +108,8 @@ export async function firmarReferencias(almacen: AlmacenPrivado, base: string, u
   for (const url of urls) {
     if (typeof url !== "string" || !url) continue;
     const r = refDesdeUrl(url, base);
+    // Referencia AJENA: vacío (ni firmada ni cruda: con el bucket todavía público, la cruda abriría el archivo de otro).
+    if (r && !permitida(r)) { out.set(url, ""); continue; }
     out.set(url, r ? (firmadas.get(urlReferencia(base, r.bucket, r.ruta)) ?? url) : url);
   }
   return out;
@@ -114,6 +117,13 @@ export async function firmarReferencias(almacen: AlmacenPrivado, base: string, u
 
 type Resultado = { status: number; body: Record<string, unknown> };
 const falla = (status: number, error: string): Resultado => ({ status, body: { error } });
+
+/** Dueño de un archivo de chofer: sus documentos viven en `{chofer}/…` (en cualquiera de los dos buckets). */
+export const delChofer = (choferId: string) => (r: { ruta: string }) => r.ruta.startsWith(`${choferId}/`);
+
+/** Fotos de evidencia de UNA carga: `documentacion-choferes/evidencias/{carga}/…`. */
+export const deLaCarga = (cargaId: number | string) => (r: { bucket: string; ruta: string }) =>
+  r.bucket === "documentacion-choferes" && r.ruta.startsWith(`evidencias/${cargaId}/`);
 
 /** Base de datos mínima (supabase-js con service_role o el doble de los tests). */
 type ClienteDb = { from: (tabla: string) => any }; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -186,12 +196,13 @@ export async function documentacionFirmada(db: ClienteDb, almacen: AlmacenPrivad
   const d = await db.from("documentacion_chofer").select("tipo, url").eq("chofer_id", choferId);
   if (d.error) return { ok: false, r: falla(500, "Error al cargar la documentación") };
   const filas = (d.data ?? []) as Array<{ tipo: string; url: string | null }>;
-  const firmadas = await firmarReferencias(almacen, base, filas.filter((x) => x.tipo !== "antecedentes_codigo").map((x) => x.url));
+  const firmadas = await firmarReferencias(almacen, base, filas.filter((x) => x.tipo !== "antecedentes_codigo").map((x) => x.url),
+    SEGUNDOS_URL_FIRMADA, delChofer(choferId));
   return {
     ok: true,
     documentos: filas.map((x) => ({
       tipo: x.tipo,
-      url: x.tipo === "antecedentes_codigo" ? (x.url ?? null) : (x.url ? (firmadas.get(x.url) ?? x.url) : null),
+      url: x.tipo === "antecedentes_codigo" ? (x.url ?? null) : (x.url ? ((firmadas.get(x.url) ?? x.url) || null) : null),
     })),
   };
 }
