@@ -15,7 +15,8 @@ if (!_roleKey) throw new Error("Falta SUPABASE_SERVICE_ROLE_KEY (admin/cargas/li
 const supabaseAdmin = createClient(_url, _roleKey);
 
 /**
- * POST { carga_id, motivo, forzar? } — el admin libera un viaje en curso para reasignarlo (chofer bloqueado de inmediato).
+ * POST { carga_id, motivo } — el admin libera un viaje en curso (chofer bloqueado de inmediato): antes del retiro vuelve a
+ * disponibles; con la carga retirada pasa a "Incidencia" (reasignación supervisada en incidencia/reasignar).
  * Ver app/lib/liberarViaje.ts.
  */
 export async function POST(req: Request) {

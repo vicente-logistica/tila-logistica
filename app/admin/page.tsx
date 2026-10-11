@@ -15,7 +15,7 @@ import { iniciarPollingVisible } from "../lib/pollingVisible";
 import { leerDocumentacionChoferAdmin, leerEvidenciasAdmin } from "../lib/vehiculosCliente";
 import AvisoSesionVencida from "../components/AvisoSesionVencida";
 import { leerParadas } from "../lib/paradasCliente";
-import { ESTADOS_EN_CURSO } from "../lib/liberarViaje";
+import { ESTADOS_EN_CURSO, ESTADO_INCIDENCIA } from "../lib/liberarViaje";
 
 const INTERVALO_POLLING_ADMIN_MS = 30 * 1000;
 const INACTIVIDAD_POLLING_ADMIN_MS = 10 * 60 * 1000;
@@ -24,8 +24,10 @@ const ESTADOS_VIAJE = [
   "Chofer asignado", "En camino", "Carga retirada",
   "En ruta", "Descarga completada", "Viaje finalizado",
 ];
+// "Incidencia": carga retirada cuyo chofer no puede seguir (bloqueo inmediato); se muestra con los activos (y su última
+// posición GPS) hasta que el admin la reasigna.
 const ESTADOS_ACTIVOS = [
-  "Chofer asignado", "En camino", "Carga retirada", "En ruta", "Descarga completada",
+  "Chofer asignado", "En camino", "Carga retirada", "En ruta", "Descarga completada", ESTADO_INCIDENCIA,
 ];
 const LABELS = ["A", "B", "C", "D", "E", "F"];
 
@@ -37,6 +39,7 @@ const colorEstado = (estado: string) => {
     case "En ruta": return "bg-zinc-600 text-white";
     case "Descarga completada": return "bg-red-600 text-white";
     case "Viaje finalizado": return "bg-green-500 text-white";
+    case ESTADO_INCIDENCIA: return "bg-red-800 text-white ring-2 ring-red-400";
     default: return "bg-zinc-800 text-white";
   }
 };
@@ -546,11 +549,12 @@ const LABELS_EVENTO: Record<string, string> = {
   viaje_finalizado:     "🏆 Viaje finalizado",
 };
 
-const TarjetaViaje = ({ carga, paradas, choferInfo, onAbrirCliente, onAbrirChofer, onEliminarViaje, onLiberarViaje, onActualizarEstado }: {
+const TarjetaViaje = ({ carga, paradas, choferInfo, onAbrirCliente, onAbrirChofer, onEliminarViaje, onLiberarViaje, onReasignarIncidencia, onActualizarEstado }: {
   carga: any; paradas: any[]; choferInfo?: any;
   onAbrirCliente: (id: string) => void; onAbrirChofer: (id: string) => void;
   onEliminarViaje: (id: string) => void;
   onLiberarViaje: (id: string, estado: string) => void;
+  onReasignarIncidencia: (id: string, choferAnteriorId: string) => void;
   onActualizarEstado: (id: string, estado: string) => void;
 }) => {
   const [evidencias, setEvidencias]         = useState<any[]>([]);
@@ -660,12 +664,17 @@ const TarjetaViaje = ({ carga, paradas, choferInfo, onAbrirCliente, onAbrirChofe
       <button onClick={() => onAbrirCliente(carga.id)} className="bg-yellow-400 text-black font-black py-3 rounded-2xl">Cliente</button>
       <button onClick={() => onAbrirChofer(carga.id)} className="bg-green-600 text-white font-black py-3 rounded-2xl">Chofer</button>
       {carga.chofer_id && (ESTADOS_EN_CURSO as readonly string[]).includes(carga.estado) && (
-        <button onClick={() => onLiberarViaje(carga.id, carga.estado)} className="bg-orange-700 text-white font-black py-3 rounded-2xl col-span-2">Liberar viaje (reasignar a otro chofer)</button>
+        <button onClick={() => onLiberarViaje(carga.id, carga.estado)} className="bg-orange-700 text-white font-black py-3 rounded-2xl col-span-2">Liberar viaje (chofer bloqueado)</button>
       )}
-      <button onClick={() => onEliminarViaje(carga.id)} className="bg-red-900 text-white font-black py-3 rounded-2xl col-span-2">Eliminar</button>
+      {carga.estado === ESTADO_INCIDENCIA && (
+        <button onClick={() => onReasignarIncidencia(carga.id, String(carga.chofer_id ?? ""))} className="bg-red-700 text-white font-black py-3 rounded-2xl col-span-2">Reasignar (transbordo supervisado)</button>
+      )}
+      {!carga.chofer_id && (
+        <button onClick={() => onEliminarViaje(carga.id)} className="bg-red-900 text-white font-black py-3 rounded-2xl col-span-2">Eliminar</button>
+      )}
     </div>
     <div className="grid grid-cols-2 gap-2 mt-3">
-      {ESTADOS_VIAJE.map((estado) => (
+      {carga.estado !== ESTADO_INCIDENCIA && carga.chofer_id && (ESTADOS_EN_CURSO as readonly string[]).includes(carga.estado) && ESTADOS_VIAJE.map((estado) => (
         <button key={estado} onClick={() => onActualizarEstado(carga.id, estado)}
           className={`font-black py-2 rounded-xl text-xs ${carga.estado === estado ? `${colorEstado(estado)} ring-2 ring-white` : "bg-zinc-800 text-zinc-400"}`}>
           {estado}
@@ -763,7 +772,7 @@ const ReportesAdmin = ({ cargas, todosUsuarios }: { cargas: any[]; todosUsuarios
 
   const finalizados = cargasFiltradas.filter(c => c.estado === "Viaje finalizado");
   const pendientes = cargasFiltradas.filter(c => !c.estado || c.estado.toLowerCase() === "pendiente");
-  const activos = cargasFiltradas.filter(c => ["Chofer asignado","En camino","Carga retirada","En ruta","Descarga completada"].includes(c.estado));
+  const activos = cargasFiltradas.filter(c => ESTADOS_ACTIVOS.includes(c.estado));
   const clientes = usuariosFiltrados.filter(u => u.rol === "cliente" && !u.eliminado);
   const choferes = usuariosFiltrados.filter(u => u.rol === "chofer" && !u.eliminado);
   const choferesOnline = todosUsuarios.filter(u => u.rol === "chofer" && u.online && !u.eliminado);
@@ -1152,22 +1161,25 @@ const HistorialAdmin = ({ cargas, paradasPorCarga, todosUsuarios, onRecargar }: 
                         const adminGuardado = localStorage.getItem("usuario");
                         if (!adminGuardado) { alert("Error: sesión no encontrada."); return; }
                         const adminObj = JSON.parse(adminGuardado);
-                        await fetch("/api/chat/mensajes-viaje", {
-                          method: "DELETE",
-                          headers: { "Content-Type": "application/json", "x-user-id": adminObj.id },
-                          body: JSON.stringify({ viaje_id: String(carga.id) }),
-                        });
-                        await fetch("/api/admin/billetera", {
-                          method: "DELETE",
-                          headers: { "x-user-id": adminObj.id, "Content-Type": "application/json" },
-                          body: JSON.stringify({ viaje_id: String(carga.id) }),
-                        });
-                        const delRes = await fetch("/api/admin/cargas", {
-                          method: "DELETE",
-                          headers: { "Content-Type": "application/json", "x-user-id": adminObj.id },
-                          body: JSON.stringify({ carga_id: String(carga.id) }),
-                        });
-                        if (!delRes.ok) { alert("Error al eliminar el viaje"); return; }
+                        // El servidor solo borra publicaciones sin chofer ni pago (un viaje real conserva chat, billetera e
+                        // historial). Se corta ante el primer rechazo para no dejar un borrado a medias.
+                        const pasos: [string, Record<string, string>][] = [
+                          ["/api/chat/mensajes-viaje", { viaje_id: String(carga.id) }],
+                          ["/api/admin/billetera", { viaje_id: String(carga.id) }],
+                          ["/api/admin/cargas", { carga_id: String(carga.id) }],
+                        ];
+                        for (const [url, cuerpo] of pasos) {
+                          const r = await fetch(url, {
+                            method: "DELETE",
+                            headers: { "Content-Type": "application/json", "x-user-id": adminObj.id },
+                            body: JSON.stringify(cuerpo),
+                          });
+                          if (!r.ok) {
+                            const data = await r.json().catch(() => ({}));
+                            alert("No se eliminó: " + (data.error ?? "error al eliminar el viaje") + "\nPodés ocultarlo de cliente/chofer.");
+                            return;
+                          }
+                        }
                         await onRecargar();
                       }}
                       className="py-2 rounded-xl font-black text-xs border border-red-800 text-red-500 hover:bg-red-900/20 transition"
@@ -1594,32 +1606,64 @@ export default function AdminPage() {
       headers: { "Content-Type": "application/json", "x-user-id": adminObj.id },
       body:    JSON.stringify({ carga_id: String(id), nuevo_estado: estado }),
     });
-    if (!res.ok) { alert("Error al actualizar el estado"); return; }
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      alert("Error: " + (data.error ?? "No se pudo actualizar el estado"));
+      return;
+    }
     await cargarViajes();
   };
 
-  // Liberar un viaje en curso para que lo tome otro chofer (p. ej. chofer bloqueado). No borra nada; queda auditado.
+  // Liberar un viaje en curso (chofer bloqueado). Antes del retiro vuelve a disponibles; con la carga retirada pasa a
+  // "Incidencia" y se reasigna con transbordo supervisado. No borra nada; queda auditado.
   const liberarViaje = async (id: string, estado: string) => {
-    const motivo = prompt(`Liberar el viaje #${id} (${estado}) para reasignarlo.\nMotivo:`);
+    const retirada = !["Chofer asignado", "En camino"].includes(estado);
+    const motivo = prompt(retirada
+      ? `El viaje #${id} (${estado}) ya tiene la carga retirada: NO vuelve a disponibles. Pasa a INCIDENCIA para coordinar el transbordo.\nMotivo:`
+      : `Liberar el viaje #${id} (${estado}): vuelve a cargas disponibles para otro chofer.\nMotivo:`);
     if (motivo === null) return;
     if (motivo.trim().length < 3) { alert("Indicá el motivo."); return; }
     const u = localStorage.getItem("usuario");
     const adminObj = u ? JSON.parse(u) : null;
     if (!adminObj?.id) { alert("Error: sesión no encontrada."); return; }
-    const pedir = (forzar: boolean) => fetch("/api/admin/cargas/liberar", {
+    const res = await fetch("/api/admin/cargas/liberar", {
       method:  "POST",
       headers: { "Content-Type": "application/json", "x-user-id": adminObj.id },
-      body:    JSON.stringify({ carga_id: Number(id), motivo: motivo.trim(), forzar }),
+      body:    JSON.stringify({ carga_id: Number(id), motivo: motivo.trim() }),
     });
-    let res = await pedir(false);
-    let data = await res.json().catch(() => ({}));
-    if (res.status === 409 && data.requiere_forzar) {
-      if (!confirm(`${data.error}\n\n¿Confirmás liberar el viaje igualmente?`)) return;
-      res = await pedir(true);
-      data = await res.json().catch(() => ({}));
-    }
+    const data = await res.json().catch(() => ({}));
     if (!res.ok) { alert("Error: " + (data.error ?? "No se pudo liberar el viaje")); return; }
-    alert(`Viaje #${id} liberado: vuelve a estar disponible para otros choferes.`);
+    alert(data.incidencia
+      ? `Viaje #${id} en INCIDENCIA. Coordiná el transbordo y usá "Reasignar (transbordo supervisado)".`
+      : `Viaje #${id} liberado: vuelve a estar disponible para otros choferes.`);
+    await cargarViajes();
+  };
+
+  // Reasignación supervisada de un viaje en incidencia: el admin elige un chofer aprobado (distinto del anterior) que
+  // retoma el viaje en "Carga retirada". El servidor vuelve a validar al chofer; queda auditado.
+  const reasignarIncidencia = async (id: string, choferAnteriorId: string) => {
+    const habilitados = choferes.filter((c) => c.estado_aprobacion === "aprobado" && String(c.id) !== choferAnteriorId).slice(0, 30);
+    if (!habilitados.length) { alert("No hay choferes aprobados para reasignar."); return; }
+    const lista = habilitados.map((c, i) => `${i + 1}) ${c.nombre ?? "Sin nombre"}${c.online ? " · en línea" : ""}`).join("\n");
+    const eleccion = prompt(`Reasignar el viaje #${id} (incidencia). Coordiná ANTES el transbordo de la mercadería.\n\n${lista}\n\nNúmero del chofer:`);
+    if (eleccion === null) return;
+    const n = Number(eleccion.trim());
+    const elegido = Number.isInteger(n) && n >= 1 && n <= habilitados.length ? habilitados[n - 1] : null;
+    if (!elegido) { alert("Elegí un número de la lista."); return; }
+    const motivo = prompt(`Chofer: ${elegido.nombre ?? elegido.id}.\nTransbordo coordinado (lugar, hora, contacto):`);
+    if (motivo === null) return;
+    if (motivo.trim().length < 3) { alert("Indicá cómo se coordinó el transbordo."); return; }
+    const u = localStorage.getItem("usuario");
+    const adminObj = u ? JSON.parse(u) : null;
+    if (!adminObj?.id) { alert("Error: sesión no encontrada."); return; }
+    const res = await fetch("/api/admin/cargas/incidencia/reasignar", {
+      method:  "POST",
+      headers: { "Content-Type": "application/json", "x-user-id": adminObj.id },
+      body:    JSON.stringify({ carga_id: Number(id), chofer_id: String(elegido.id), motivo: motivo.trim() }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { alert("Error: " + (data.error ?? "No se pudo reasignar el viaje")); return; }
+    alert(`Viaje #${id} reasignado a ${elegido.nombre ?? elegido.id}: sigue en "Carga retirada".`);
     await cargarViajes();
   };
 
@@ -1634,7 +1678,11 @@ export default function AdminPage() {
       headers: { "Content-Type": "application/json", "x-user-id": adminObj.id },
       body:    JSON.stringify({ carga_id: String(id) }),
     });
-    if (!res.ok) { alert("Error al eliminar el viaje"); return; }
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      alert("Error: " + (data.error ?? "No se pudo eliminar el viaje"));
+      return;
+    }
     await cargarViajes();
   };
 
@@ -2047,7 +2095,7 @@ export default function AdminPage() {
           <h2 className="text-3xl font-black text-yellow-400 mb-4">Pendientes</h2>
           <div className="grid gap-4">
             {pendientes.length === 0 ? <p className="text-zinc-500">Sin pendientes.</p> :
-              pendientes.map((carga) => <TarjetaViaje key={carga.id} carga={carga} paradas={paradasPorCarga[String(carga.id)] || []} choferInfo={choferInfoPorCarga[String(carga.id)]} onAbrirCliente={abrirCliente} onAbrirChofer={abrirChofer} onEliminarViaje={eliminarViaje} onLiberarViaje={liberarViaje} onActualizarEstado={actualizarEstado} />)}
+              pendientes.map((carga) => <TarjetaViaje key={carga.id} carga={carga} paradas={paradasPorCarga[String(carga.id)] || []} choferInfo={choferInfoPorCarga[String(carga.id)]} onAbrirCliente={abrirCliente} onAbrirChofer={abrirChofer} onEliminarViaje={eliminarViaje} onLiberarViaje={liberarViaje} onReasignarIncidencia={reasignarIncidencia} onActualizarEstado={actualizarEstado} />)}
           </div>
         </section>
       )}
@@ -2057,7 +2105,7 @@ export default function AdminPage() {
           <h2 className="text-3xl font-black text-green-400 mb-4">Activos</h2>
           <div className="grid gap-4">
             {activos.length === 0 ? <p className="text-zinc-500">Sin activos.</p> :
-              activos.map((carga) => <TarjetaViaje key={carga.id} carga={carga} paradas={paradasPorCarga[String(carga.id)] || []} choferInfo={choferInfoPorCarga[String(carga.id)]} onAbrirCliente={abrirCliente} onAbrirChofer={abrirChofer} onEliminarViaje={eliminarViaje} onLiberarViaje={liberarViaje} onActualizarEstado={actualizarEstado} />)}
+              activos.map((carga) => <TarjetaViaje key={carga.id} carga={carga} paradas={paradasPorCarga[String(carga.id)] || []} choferInfo={choferInfoPorCarga[String(carga.id)]} onAbrirCliente={abrirCliente} onAbrirChofer={abrirChofer} onEliminarViaje={eliminarViaje} onLiberarViaje={liberarViaje} onReasignarIncidencia={reasignarIncidencia} onActualizarEstado={actualizarEstado} />)}
           </div>
         </section>
       )}
@@ -2067,7 +2115,7 @@ export default function AdminPage() {
           <h2 className="text-3xl font-black text-red-400 mb-4">Finalizados</h2>
           <div className="grid gap-4">
             {finalizados.length === 0 ? <p className="text-zinc-500">Sin finalizados.</p> :
-              finalizados.map((carga) => <TarjetaViaje key={carga.id} carga={carga} paradas={paradasPorCarga[String(carga.id)] || []} choferInfo={choferInfoPorCarga[String(carga.id)]} onAbrirCliente={abrirCliente} onAbrirChofer={abrirChofer} onEliminarViaje={eliminarViaje} onLiberarViaje={liberarViaje} onActualizarEstado={actualizarEstado} />)}
+              finalizados.map((carga) => <TarjetaViaje key={carga.id} carga={carga} paradas={paradasPorCarga[String(carga.id)] || []} choferInfo={choferInfoPorCarga[String(carga.id)]} onAbrirCliente={abrirCliente} onAbrirChofer={abrirChofer} onEliminarViaje={eliminarViaje} onLiberarViaje={liberarViaje} onReasignarIncidencia={reasignarIncidencia} onActualizarEstado={actualizarEstado} />)}
           </div>
         </section>
       )}

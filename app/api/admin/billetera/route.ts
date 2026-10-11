@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { resolverUsuario, CRITICA } from "../../../lib/auth/sesion";
+import { motivoBloqueoCuenta } from "../../../lib/estadoCuenta";
+import { motivoNoEliminable } from "../../../lib/estadoViajeAdmin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,7 +25,7 @@ export async function GET(req: Request) {
   // ── 2. Verificar que el usuario existe y es admin ──────────────────────────
   const { data: usuario, error: userError } = await supabaseAdmin
     .from("usuarios")
-    .select("id, rol")
+    .select("id, rol, eliminado, estado_aprobacion")
     .eq("id", userId)
     .single();
 
@@ -34,6 +36,8 @@ export async function GET(req: Request) {
   if (usuario.rol !== "admin") {
     return NextResponse.json({ error: "Prohibido: se requiere rol admin" }, { status: 403 });
   }
+  // Cuenta bloqueada o eliminada: no opera ni lee (bloqueo inmediato, 2026-10-11).
+  { const bloqueo = motivoBloqueoCuenta(usuario, "en_curso"); if (bloqueo) return NextResponse.json({ error: bloqueo }, { status: 403 }); }
 
   // ── 3. Leer billetera completa ─────────────────────────────────────────────
   const { data, error } = await supabaseAdmin
@@ -59,7 +63,7 @@ export async function DELETE(req: Request) {
   // ── 2. Verificar que el usuario existe y es admin ──────────────────────────
   const { data: usuario, error: userError } = await supabaseAdmin
     .from("usuarios")
-    .select("id, rol")
+    .select("id, rol, eliminado, estado_aprobacion")
     .eq("id", userId)
     .single();
 
@@ -70,6 +74,8 @@ export async function DELETE(req: Request) {
   if (usuario.rol !== "admin") {
     return NextResponse.json({ error: "Prohibido: se requiere rol admin" }, { status: 403 });
   }
+  // Cuenta bloqueada o eliminada: no opera ni lee (bloqueo inmediato, 2026-10-11).
+  { const bloqueo = motivoBloqueoCuenta(usuario, "en_curso"); if (bloqueo) return NextResponse.json({ error: bloqueo }, { status: 403 }); }
 
   // ── 3. Leer viaje_id del body ──────────────────────────────────────────────
   let viaje_id: string | undefined;
@@ -83,6 +89,14 @@ export async function DELETE(req: Request) {
   if (!viaje_id) {
     return NextResponse.json({ error: "Falta viaje_id en el body" }, { status: 400 });
   }
+
+  // ── 3b. Los movimientos de billetera son historial de pagos: solo se limpian los de un viaje que se puede borrar (sin
+  //        chofer ni pago, que no debería tenerlos). Nunca los de un viaje real (2026-10-11).
+  const { data: carga } = await supabaseAdmin
+    .from("cargas").select("id, estado, chofer_id, pago_estado").eq("id", viaje_id).maybeSingle();
+  if (!carga) return NextResponse.json({ error: "Viaje no encontrado" }, { status: 404 });
+  const noEliminable = motivoNoEliminable(carga);
+  if (noEliminable) return NextResponse.json({ error: noEliminable }, { status: 409 });
 
   // ── 4. Borrar entradas de billetera para ese viaje ─────────────────────────
   const { error } = await supabaseAdmin

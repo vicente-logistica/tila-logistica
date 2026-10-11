@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { resolverUsuario, CRITICA } from "../../../../lib/auth/sesion";
+import { motivoBloqueoCuenta } from "../../../../lib/estadoCuenta";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,13 +33,15 @@ export async function PATCH(
 
   const { data: caller } = await supabaseAdmin
     .from("usuarios")
-    .select("id, rol")
+    .select("id, rol, eliminado, estado_aprobacion")
     .eq("id", callerId)
     .maybeSingle();
 
   if (!caller || caller.rol !== "admin") {
     return NextResponse.json({ error: "No autorizado" }, { status: 403 });
   }
+  // Cuenta bloqueada o eliminada: no opera ni lee (bloqueo inmediato, 2026-10-11).
+  { const bloqueo = motivoBloqueoCuenta(caller, "en_curso"); if (bloqueo) return NextResponse.json({ error: bloqueo }, { status: 403 }); }
 
   // ── 2. Verificar que el usuario target exista ──────────────────────────────
   const { data: target } = await supabaseAdmin

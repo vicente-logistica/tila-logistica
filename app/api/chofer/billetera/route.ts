@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { resolverUsuario, CRITICA } from "../../../lib/auth/sesion";
+import { motivoBloqueoCuenta } from "../../../lib/estadoCuenta";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,7 +24,7 @@ export async function GET(req: Request) {
   // ── 2. Verificar que el usuario existe y es chofer ─────────────────────────
   const { data: usuario, error: userError } = await supabaseAdmin
     .from("usuarios")
-    .select("id, rol")
+    .select("id, rol, eliminado, estado_aprobacion")
     .eq("id", userId)
     .single();
 
@@ -34,6 +35,8 @@ export async function GET(req: Request) {
   if (usuario.rol !== "chofer") {
     return NextResponse.json({ error: "Prohibido: se requiere rol chofer" }, { status: 403 });
   }
+  // Cuenta bloqueada o eliminada: no opera ni lee (bloqueo inmediato, 2026-10-11).
+  { const bloqueo = motivoBloqueoCuenta(usuario, "en_curso"); if (bloqueo) return NextResponse.json({ error: bloqueo }, { status: 403 }); }
 
   // ── 3. Leer billetera del chofer ───────────────────────────────────────────
   const { data, error } = await supabaseAdmin

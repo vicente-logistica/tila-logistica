@@ -22,7 +22,7 @@ const puedeOcultar = (viaje: any): { puede: boolean; razon?: string } => {
   const estado = viaje.estado || "pendiente";
 
   // No puede ocultar viajes activos
-  const estadosActivos = ["Chofer asignado", "En camino", "Carga retirada", "En ruta", "Descarga completada"];
+  const estadosActivos = ["Chofer asignado", "En camino", "Carga retirada", "En ruta", "Descarga completada", "Incidencia"];
   if (estadosActivos.includes(estado)) {
     return { puede: false, razon: "No podés ocultar un viaje en curso" };
   }

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { MercadoPagoConfig, Payment, WebhookSignatureValidator, InvalidWebhookSignatureError } from "mercadopago";
 import { createClient } from "@supabase/supabase-js";
+import { camposPagoAprobado } from "../../../lib/pagoAprobado";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -94,7 +95,7 @@ export async function POST(req: Request) {
     // ── 3. Buscar carga y aplicar doble idempotencia ──────────────────────────
     const { data: cargaActual, error: cargaError } = await supabaseAdmin
       .from("cargas")
-      .select("id, mp_payment_id, pago_estado")
+      .select("id, mp_payment_id, pago_estado, estado, chofer_id")
       .eq("id", cargaId)
       .single();
 
@@ -120,13 +121,8 @@ export async function POST(req: Request) {
     if (paymentData.status === "approved") {
       const { error } = await supabaseAdmin
         .from("cargas")
-        .update({
-          estado:          "pendiente",
-          pagado_cliente:  true,
-          mp_status:       "approved",
-          mp_payment_id:   String(paymentData.id),
-          pago_estado:     "pagado",
-        })
+        // Solo publica la carga si todavía no tiene chofer: un pago tardío no hace retroceder un viaje en curso.
+        .update(camposPagoAprobado(cargaActual, String(paymentData.id)))
         .eq("id", cargaId);
 
       if (error) {

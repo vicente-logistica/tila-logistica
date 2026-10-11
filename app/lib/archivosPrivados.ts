@@ -1,3 +1,4 @@
+import { motivoBloqueoCuenta } from "./estadoCuenta.ts";
 /**
  * ARCHIVOS PRIVADOS de choferes y vehículos (cierre de los buckets públicos `documentacion-choferes` y `vehiculos`).
  *
@@ -131,10 +132,12 @@ const RE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 async function choferDeSesion(db: ClienteDb, userId: string): Promise<Resultado | null> {
   if (!RE_UUID.test(userId)) return falla(401, "No autorizado");
-  const u = await db.from("usuarios").select("id, rol, eliminado").eq("id", userId).maybeSingle();
+  const u = await db.from("usuarios").select("id, rol, eliminado, estado_aprobacion").eq("id", userId).maybeSingle();
   if (u.error) return falla(500, "Error interno");
   if (!u.data || u.data.eliminado || String(u.data.id) !== userId) return falla(401, "No autorizado");
   if (u.data.rol !== "chofer") return falla(403, "No autorizado");
+  // Cuenta bloqueada (bloqueo inmediato del admin, 2026-10-11): no opera ni lee.
+  { const bloqueo = motivoBloqueoCuenta(u.data, "en_curso"); if (bloqueo) return falla(403, bloqueo); }
   return null;
 }
 

@@ -2,6 +2,7 @@ import {
   debeBuscarVuelta, evaluarOportunidadVuelta, esCompatibleVehiculo, rankearVuelta, distanciaAlCorredorKm,
   type OportunidadVuelta,
 } from "./geo/vueltaACasa.ts";
+import { motivoBloqueoCuenta } from "./estadoCuenta.ts";
 import { distanciaHaversineKm, esCoordenadaValida, type PuntoGeo } from "./geo/haversine.ts";
 import { coordenadasVigentes } from "./geo/rutaPublicacion.ts";
 import { leerConfiguracionOperativa } from "./configuracionOperativa.ts";
@@ -54,9 +55,11 @@ export async function procesarOportunidadesVuelta(
 
   // ── 1. Chofer ──────────────────────────────────────────────────────────────
   const { data: usuario, error: errUsuario } = await db
-    .from("usuarios").select("id, rol, eliminado, categoria_legal, vehiculo_activo_id").eq("id", userId).maybeSingle();
+    .from("usuarios").select("id, rol, eliminado, estado_aprobacion, categoria_legal, vehiculo_activo_id").eq("id", userId).maybeSingle();
   if (errUsuario || !usuario) return { status: 401, body: { error: "No autorizado" } };
   if (usuario.rol !== "chofer" || usuario.eliminado) return { status: 403, body: { error: "Prohibido" } };
+  // Sugiere viajes NUEVOS: suspendido, bloqueado o no aprobado no recibe ofertas (2026-10-11).
+  { const bloqueo = motivoBloqueoCuenta(usuario, "nueva"); if (bloqueo) return { status: 403, body: { error: bloqueo } }; }
 
   // ── 2. Configuración operativa (fallback: habilitada, 150 km, radio 35) ─────
   const config = await leerConfiguracionOperativa(db);

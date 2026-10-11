@@ -36,7 +36,7 @@ type MensajeChat = {
 };
 
 // "pendiente_pago" se muestra al cliente mientras espera confirmación del pago
-const ESTADOS_ACTIVOS   = ["pendiente_pago", "pendiente", "Chofer asignado", "En camino", "Carga retirada", "En ruta", "Descarga completada", "Cancelado por chofer"];
+const ESTADOS_ACTIVOS   = ["pendiente_pago", "pendiente", "Chofer asignado", "En camino", "Carga retirada", "En ruta", "Descarga completada", "Cancelado por chofer", "Incidencia"];
 const ESTADOS_HISTORIAL = ["Viaje finalizado", "cancelado", "Cancelado por cliente"];
 
 const SOPORTE_WHATSAPP = "5491158689383";
@@ -54,6 +54,7 @@ const colorEstado = (estado: string) => {
     case "Viaje finalizado":      return "bg-green-500 text-white";
     case "Cancelado por chofer":  return "bg-orange-700 text-white";
     case "Cancelado por cliente": return "bg-zinc-600 text-zinc-300";
+    case "Incidencia":            return "bg-red-800 text-white";
     default:                      return "bg-zinc-800 text-zinc-400";
   }
 };

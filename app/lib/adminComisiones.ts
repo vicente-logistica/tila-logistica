@@ -44,9 +44,10 @@ export interface RespuestaApi { status: number; body: Record<string, unknown> }
 export async function autorizarAdmin(db: ClienteDb, userId: string | null): Promise<RespuestaApi | null> {
   if (!userId) return { status: 401, body: { error: "No autorizado" } };
   const { data: usuario, error } = await db
-    .from("usuarios").select("id, rol, eliminado").eq("id", userId).maybeSingle();
+    .from("usuarios").select("id, rol, eliminado, estado_aprobacion").eq("id", userId).maybeSingle();
   if (error || !usuario) return { status: 401, body: { error: "No autorizado" } };
-  if (usuario.rol !== "admin" || usuario.eliminado) return { status: 403, body: { error: "Prohibido: solo administradores" } };
+  // Bloqueado (bloqueo inmediato, 2026-10-11) tampoco administra.
+  if (usuario.rol !== "admin" || usuario.eliminado || usuario.estado_aprobacion === "bloqueado") return { status: 403, body: { error: "Prohibido: solo administradores" } };
   return null; // autorizado
 }
 

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import bcrypt from "bcryptjs";
 import { resolverUsuario, CRITICA } from "../../../lib/auth/sesion";
+import { motivoBloqueoCuenta } from "../../../lib/estadoCuenta";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,13 +30,15 @@ export async function POST(req: Request) {
 
     const { data: adminUser } = await supabaseAdmin
       .from("usuarios")
-      .select("id, rol")
+      .select("id, rol, eliminado, estado_aprobacion")
       .eq("id", adminId)
       .single();
 
     if (!adminUser || adminUser.rol !== "admin") {
       return NextResponse.json({ error: "Prohibido" }, { status: 403 });
     }
+    // Cuenta bloqueada o eliminada: no opera ni lee (bloqueo inmediato, 2026-10-11).
+    { const bloqueo = motivoBloqueoCuenta(adminUser, "en_curso"); if (bloqueo) return NextResponse.json({ error: bloqueo }, { status: 403 }); }
 
     // ── 2. Leer userId del body ────────────────────────────────────────────────
     let body: any;

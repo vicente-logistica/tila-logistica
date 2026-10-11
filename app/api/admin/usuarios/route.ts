@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { resolverUsuario, CRITICA } from "../../../lib/auth/sesion";
+import { motivoBloqueoCuenta } from "../../../lib/estadoCuenta";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,13 +23,15 @@ export async function GET(req: Request) {
   // Verificar que quien llama sea admin
   const { data: caller, error: callerErr } = await supabaseAdmin
     .from("usuarios")
-    .select("id, rol")
+    .select("id, rol, eliminado, estado_aprobacion")
     .eq("id", userId)
     .maybeSingle();
 
   if (callerErr || !caller || caller.rol !== "admin") {
     return NextResponse.json({ error: "No autorizado" }, { status: 403 });
   }
+  // Cuenta bloqueada o eliminada: no opera ni lee (bloqueo inmediato, 2026-10-11).
+  { const bloqueo = motivoBloqueoCuenta(caller, "en_curso"); if (bloqueo) return NextResponse.json({ error: bloqueo }, { status: 403 }); }
 
   // Devolver solo los campos que el panel realmente usa — nunca password, hash, datos bancarios
   const { data, error } = await supabaseAdmin

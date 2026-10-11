@@ -128,7 +128,7 @@ function baseFalsa(tablas, { columnasFaltantes = [] } = {}) {
 const CHOFER = "ch-1";
 const tablasBase = ({ config = {}, cargasExtra = [] } = {}) => ({
   usuarios: [
-    { id: CHOFER, rol: "chofer", eliminado: false, categoria_legal: "N3", vehiculo_activo_id: 6 },
+    { id: CHOFER, rol: "chofer", eliminado: false, estado_aprobacion: "aprobado", categoria_legal: "N3", vehiculo_activo_id: 6 },
     { id: "cl-1", rol: "cliente" },
     { id: "ad-1", rol: "admin", eliminado: false },
   ],
@@ -215,8 +215,13 @@ test("sin identidad → 401; no chofer → 403; viaje de otro → 403", async ()
   const { d } = deps(tablasBase());
   assert.equal((await procesarOportunidadesVuelta(d, null, { cargaId: "190" })).status, 401);
   assert.equal((await procesarOportunidadesVuelta(d, "cl-1", { cargaId: "190" })).status, 403);
-  const t = tablasBase(); t.usuarios.push({ id: "ch-2", rol: "chofer", eliminado: false });
+  const t = tablasBase(); t.usuarios.push({ id: "ch-2", rol: "chofer", eliminado: false, estado_aprobacion: "aprobado" });
   assert.equal((await procesarOportunidadesVuelta(deps(t).d, "ch-2", { cargaId: "190" })).status, 403);
+  // suspendido o bloqueado: no recibe ofertas de viajes nuevos (2026-10-11)
+  for (const estado of ["suspendido", "bloqueado"]) {
+    const t2 = tablasBase(); t2.usuarios[0].estado_aprobacion = estado;
+    assert.equal((await procesarOportunidadesVuelta(deps(t2).d, CHOFER, { cargaId: "190" })).status, 403, estado);
+  }
 });
 
 test("usa el último GPS guardado del viaje si el request no trae GPS", async () => {

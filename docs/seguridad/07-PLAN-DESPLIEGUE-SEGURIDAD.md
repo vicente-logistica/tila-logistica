@@ -28,10 +28,15 @@
 | E6 | todas las rutas solo con sesión firmada | Vercel: `TILA_AUTH_MODE=strict` | `dual` |
 | F1 | límite de intentos en rutas públicas | Firewall de Vercel (por diseñar) | desactivar |
 
-**Rutas críticas (E5b):** las 9 de `/api/admin/*` que usan el resolver (incluida `admin/cargas/liberar`), pagos
+**Rutas críticas (E5b):** las 10 de `/api/admin/*` que usan el resolver (incluidas `admin/cargas/liberar` y
+`admin/cargas/incidencia/reasignar`), el borrado de chat del admin (`chat/mensajes-viaje`), pagos
 (`mercadopago/crear-preferencia`), billetera (`chofer/billetera`, `chofer/billetera/acreditar`) y cambios de estado de viajes
 (`cargas/aceptar`, `estado`, `cancelar-chofer`, `cancelar-cliente`, `publicar`, `republicar`, `evidencia`,
 `paradas/completar`). `TILA_AUTH_MODE_CRITICAS` solo puede **endurecer** (nunca afloja lo que diga `TILA_AUTH_MODE`).
+
+**Sin migración (código):** estado de viaje `Incidencia` y reasignación supervisada, cambio manual de estado del admin
+restringido, borrado de viajes solo sin chofer ni pago, webhook que no hace retroceder viajes, bloqueo inmediato en todas las
+rutas (detalle en `08-AUDITORIA-PRE-MERGE-FASE0.md`). Requiere que `cargas.estado` siga sin CHECK (se verifica en §4).
 
 ## 2. Reglas que no se negocian
 
@@ -39,18 +44,25 @@
 2. **Código antes que base.** El código de `feat/empresas-fase1` debe estar desplegado (y las pestañas viejas recargadas)
    antes de S1–S7: las versiones viejas leen esas tablas con la anon.
 3. **Una migración por vez**, cada una con su `NOTICE … OK`, su verificación y su ventana de observación.
-4. **Orden de base:** C2 → C3 → C4 → C5A → C5B → S1 → S2 → S3 → S4 → S5 → S6 → S7. C5B verifica que existan las
-   policies que S4 y S6 eliminan: si S4/S6 fueran antes, C5B aborta sin tocar nada (y no hace falta).
+4. **Orden de base (definitivo, 2026-10-11):** S5 → C2 → C3 → C4 → C5A → C5B → S1 → S2 → S3 → S4 → S6 → S7 → R1.
+   - S5 primero: es aditiva (tabla nueva solo para service_role), no depende de nada y deja auditados desde el primer día
+     los bloqueos, incidencias, reasignaciones y borrados (sin ella van a los logs `[auditoria]`).
+   - C2 exige el código de `/api/chofer/estado` desplegado (ya está en `main` y en esta rama).
+   - C4 exige que el navegador lea solo las 12 columnas: verificado en esta rama (08 §5).
+   - C5B verifica que existan las policies que S4 y S6 eliminan: si S4/S6 fueran antes, C5B se revierte sola (no hace falta).
+   - S1–S4 y S6 exigen el código de esta rama desplegado (el navegador ya no lee esas tablas ni buckets).
+   - S7 y R1 no tienen dependencias de base; van al final para medir antes el comportamiento de Realtime.
 5. **Rollback en orden inverso.** Volver el código a una versión anterior (Instant Rollback de Vercel) **exige** revertir
    antes las migraciones S que esa versión necesitaba abiertas (ver §6).
 6. **Nunca borrar datos.** Ninguna migración borra filas; el rollback de S5 se niega si la auditoría tiene filas.
 
 ## 3. Etapa 0 — Integración local (requiere autorización: merge local)
 
-1. Merge local de `fix/fase0-contencion` en `feat/empresas-fase1` (verificado: **sin conflictos de texto**).
-2. **Actualizar el inventario de consultas anon** (`scripts/staging/smoke/consultas-anon-frontend.mjs`, 24 consultas): ya no
-   existen en el navegador las de `vehiculos`, `documentacion_chofer`, `viaje_evidencias` ni `paradas_viaje` (incluida R24,
-   el UPDATE de paradas). El test estático de fase 0 compara el inventario con el código y va a pedir ese ajuste.
+1. Merge local de `fix/fase0-contencion` en `feat/empresas-fase1` (verificado: **sin conflictos de texto**; la rama solo
+   agrega archivos).
+2. **Actualizar el inventario de consultas anon** (`scripts/staging/smoke/consultas-anon-frontend.mjs`): simulado fuera del
+   repo (08 §5), el test de fase 0 da 53/55 y pide **quitar 16 entradas y agregar 0** (vehículos, documentación, paradas,
+   incluida R24, y evidencias; `SubirDocumentacion.tsx` sale de la lista de archivos con anon).
 3. Ajustar la regresión anon (`regresion-anon.mjs`) para que esas tablas pasen de "R: sigue funcionando" a "X: cerrado" a
    medida que se aplican S1–S7 (`--aplicadas=…`).
 4. `npm test`, `tsc`, lint y la suite de `scripts/staging` en verde. Commit local.
@@ -62,16 +74,21 @@
 - [ ] Deploy de la rama integrada a staging. Seed ficticio (choferes A/B aprobados, chofer suspendido, chofer bloqueado,
       cliente C, cliente suspendido, admin, empresa con titular).
 - [ ] Recorrida completa de §8 en modo `legacy` (línea de base).
+- [ ] Solo lectura en la base de staging: `cargas.estado` sin CHECK ni trigger
+      (`select conname from pg_constraint where conrelid='public.cargas'::regclass and contype='c'` y
+      `select tgname from pg_trigger where tgrelid='public.cargas'::regclass and not tgisinternal`), para el estado `Incidencia`.
+- [ ] Línea de base de Realtime: con la consola abierta en el panel del chofer, publicar una carga y confirmar si aparece
+      `DEBUG_REALTIME_EVENT` (esperado: no, por RLS sin policies). Si aparece, S7 agrega demora (08 §4).
 
 **Base de staging (requiere autorización: SQL en staging), una por vez:**
 
 | Paso | Antes | Aplicar | Verificar | Si falla |
 |---|---|---|---|---|
+| S5 | — | migración | bloquear un chofer de prueba → fila `cuenta_bloquear` en `auditoria_operaciones` | rollback (si vacía) |
 | C2–C5 | `VERIFICAR-ESTADO-PREVIO.sql` | cada migración | `VERIFICAR-ESTADO-POSTERIOR.sql` + regresión R/X | su rollback |
 | S1, S2 | — | migración | anon: `select` vacío/denegado; panel chofer y cliente ven vehículos/documentos | rollback |
 | S3 | — | migración | URL `…/object/public/…` → 400; subida anónima denegada; documentos firmados abren | rollback |
 | S4 | C5B aplicada | migración | anon no lee ni crea evidencias; admin ve evidencias con foto | rollback |
-| S5 | — | migración | acción de cliente suspendido → fila en `auditoria_operaciones` | rollback (si vacía) |
 | S6 | C5B aplicada | migración | anon no lee ni modifica paradas; paneles muestran paradas; chofer completa una parada | rollback |
 | S7 | — | migración | chat, paneles y alarma de cargas siguen actualizando (polling); anon no recibe eventos | rollback |
 | R1 | S7 | panel de Supabase | un cliente anon no puede unirse a un canal Broadcast | reactivar |
@@ -91,8 +108,10 @@ Mismo orden que staging, con más espera entre pasos. **Cada línea es una autor
 
 1. Deploy del código integrado con `TILA_SESSION_SECRET` (E4), modo `legacy`. Observar 24–48 h (cookies emitidas en cada
    login; ningún error nuevo).
-2. Fase 0: C2 → C3 → C4 → C5A → C5B, con verificación previa/posterior y 24 h entre C4 y la siguiente.
-3. S1 → S7 (y R1), uno por día hábil, en horario de baja actividad, con alguien mirando el panel admin y los logs.
+2. S5 (auditoría).
+3. Fase 0: C2 → C3 → C4 → C5A → C5B, con verificación previa/posterior y 24 h entre C4 y la siguiente.
+4. S1 → S2 → S3 → S4 → S6 → S7 → R1, uno por día hábil, en horario de baja actividad, con alguien mirando el panel admin y
+   los logs.
 4. E5 (`dual`) — medir al menos 7 días: la app guarda la sesión en `localStorage` por tiempo indefinido, así que habrá
    usuarios (sobre todo choferes en Android) que no inician sesión desde antes de E4 y no tienen cookie.
 5. E5b (`TILA_AUTH_MODE_CRITICAS=strict`) cuando `[auth-migracion] sesion=ausente` en rutas críticas sea ~0. Quien no tenga
@@ -119,9 +138,11 @@ S5 no bloquea ningún rollback de código (si la tabla no existe, la auditoría 
 | `app/lib/seguridadVehiculos.test.mjs`, `cierreArchivos.test.mjs` | S1–S3, vehículos y documentos por el servidor |
 | `app/lib/revisionFinal.test.mjs` | identidad de todas las rutas, cuentas suspendidas, S4, S5 |
 | `app/lib/cierreParadasRealtime.test.mjs` | bloqueo inmediato, liberar viajes, chat de suspendidos, paradas por el servidor, S6, S7, rutas críticas (E5b) |
+| `app/lib/incidenciasBloqueo.test.mjs` | incidencia y reasignación supervisada, estado manual del admin, borrado de viajes/chat/billetera, webhook, bloqueo en **cada handler** |
 | `scripts/staging/**` | herramientas de staging (guardas anti-producción, regresión anon) |
 
-Mutaciones: 16/16 (revisión final) y 31/32 (este cierre; la restante es una mutación equivalente que no cambia el resultado).
+Mutaciones: 16/16 (revisión final), 31/32 (cierre de paradas) y 67/68 (auditoría pre-merge). La restante es una mutación
+equivalente (línea inalcanzable, ver 08 §6).
 
 ## 8. Verificaciones funcionales (staging; en producción, una selección por paso)
 
@@ -132,11 +153,19 @@ Mutaciones: 16/16 (revisión final) y 31/32 (este cierre; la restante es una mut
 - [ ] Chofer: cargas disponibles **con sus paradas**, aceptar, avanzar estados, GPS, **completar cada parada** (hora del
       servidor), evidencias con foto, finalizar, cobrar.
 - [ ] Admin: viajes con paradas, evidencias, documentos, aprobar, suspender, **bloqueo inmediato** (pide motivo, avisa viajes
-      en curso), **liberar viaje** antes y después del retiro (pide confirmación), reactivar.
+      en curso), reactivar.
+- [ ] **Liberar** antes del retiro → vuelve a disponibles. **Liberar** con la carga retirada → `Incidencia` (no aparece en
+      disponibles; el cliente la ve; el admin la ve en activos con la última posición) → **Reasignar** a un chofer aprobado →
+      sigue en "Carga retirada" con el chofer nuevo, que no puede cancelarla y la termina y cobra. Auditoría:
+      `abrir_incidencia`, `reasignar_incidencia`.
+- [ ] Botones de estado del admin: no aparecen en una incidencia ni en viajes sin chofer; "pendiente" no existe.
+- [ ] "Eliminar" / "Eliminar definitivo" de un viaje con chofer, finalizado o pagado → rechazado **sin borrar nada** (chat y
+      billetera intactos); de una publicación sin chofer ni pago → se borra y queda `eliminar_viaje`.
+- [ ] Pago sandbox aprobado **después** de que un chofer aceptó la carga → el viaje no retrocede a "pendiente".
 - [ ] Chofer suspendido con sesión abierta: no se pone en línea ni acepta; termina su viaje (estados, GPS, paradas,
       evidencias, cobro); escribe en el chat de ese viaje; no escribe en el chat de un viaje no iniciado.
-- [ ] Chofer bloqueado con sesión abierta: no puede avanzar el viaje, ni GPS, ni paradas, ni chat; no inicia sesión. El viaje
-      liberado aparece como disponible para otro chofer y conserva evidencias, paradas, chat y pago.
+- [ ] Chofer bloqueado con sesión abierta: no puede avanzar el viaje, ni GPS, ni paradas, ni chat, ni leer viaje activo,
+      historial, billetera o documentos, ni subir archivos o vehículos; no inicia sesión. Admin bloqueado: ninguna ruta de admin.
 - [ ] Cliente suspendido: no inicia sesión nueva; con sesión firmada ve historial y cancela (auditado); no cotiza/publica/paga;
       escribe solo en chats de viajes en curso.
 - [ ] Filas de `auditoria_operaciones`: `cuenta_suspender`, `cuenta_bloquear` (con motivo), `liberar_viaje`, `chat_mensaje`,
@@ -156,7 +185,11 @@ Mutaciones: 16/16 (revisión final) y 31/32 (este cierre; la restante es una mut
 ## 9. Qué queda listo y qué necesita autorización
 
 **Listo en local (sin ejecutar):** código de todo lo anterior; migraciones y rollbacks C2–C5 (rama fase 0) y S1–S7; tests;
-este plan.
+este plan; auditoría previa al merge (`08-AUDITORIA-PRE-MERGE-FASE0.md`).
+
+**Decisiones de negocio pendientes (no bloquean el despliegue):** liquidación al chofer anterior de un viaje reasignado;
+cierre de una incidencia sin reasignar (devolución, siniestro, decomiso); si el chofer nuevo debe aceptar la reasignación en
+la app.
 
 **Necesita tu autorización, cada uno por separado:** merge local de la rama de fase 0 y su commit (Etapa 0); variables y
 deploy en Vercel staging; cada SQL en staging; cambio de Realtime en el panel de staging; luego, cada paso de producción;

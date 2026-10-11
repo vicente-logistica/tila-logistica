@@ -4,6 +4,7 @@ import { resolverUsuario, CRITICA } from "../../../../../lib/auth/sesion";
 import { suspenderEmpresasDeTitular } from "../../../../../lib/empresas/adminEmpresas";
 import { registrarAuditoria } from "../../../../../lib/auditoria";
 import { ESTADOS_EN_CURSO } from "../../../../../lib/liberarViaje";
+import { motivoBloqueoCuenta } from "../../../../../lib/estadoCuenta";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,7 +35,8 @@ const ACCION_A_UPDATE: Record<Accion, Record<string, unknown>> = {
   aprobar:       { estado_aprobacion: "aprobado" },
   rechazar:      { estado_aprobacion: "rechazado" },
   // Suspender: no inicia nada nuevo, pero termina lo que ya tiene en curso. Bloquear (fraude, riesgo grave, disposición
-  // legal): corta también lo que está en curso; el admin reasigna sus viajes con POST /api/admin/cargas/liberar.
+  // legal): corta también lo que está en curso; el admin libera sus viajes (POST /api/admin/cargas/liberar): antes del retiro
+  // vuelven a disponibles, con la carga retirada pasan a "Incidencia" y se reasignan con transbordo supervisado.
   suspender:     { estado_aprobacion: "suspendido", online: false },
   bloquear:      { estado_aprobacion: "bloqueado", online: false },
   reactivar:     { estado_aprobacion: "aprobado" },
@@ -57,13 +59,15 @@ export async function PATCH(
 
   const { data: caller } = await supabaseAdmin
     .from("usuarios")
-    .select("id, rol")
+    .select("id, rol, eliminado, estado_aprobacion")
     .eq("id", callerId)
     .maybeSingle();
 
   if (!caller || caller.rol !== "admin") {
     return NextResponse.json({ error: "No autorizado" }, { status: 403 });
   }
+  // Cuenta bloqueada o eliminada: no opera ni lee (bloqueo inmediato, 2026-10-11).
+  { const bloqueo = motivoBloqueoCuenta(caller, "en_curso"); if (bloqueo) return NextResponse.json({ error: bloqueo }, { status: 403 }); }
 
   // ── 2. Leer y validar acción ───────────────────────────────────────────────
   let body: any;

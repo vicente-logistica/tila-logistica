@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { resolverUsuario } from "../../../lib/auth/sesion";
+import { motivoBloqueoCuenta } from "../../../lib/estadoCuenta";
 import { esCoordenadaValida } from "../../../lib/geo/haversine";
 import { calcularLegsReales, claveCacheGps } from "../../../lib/geo/calculoDistanciaCarga";
 import { paradasPendientes, armarDesgloseRecorrido } from "../../../lib/geo/desgloseRecorrido";
@@ -35,9 +36,11 @@ export async function POST(req: Request) {
   if (!userId) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
   const { data: usuario, error: userError } = await supabaseAdmin
-    .from("usuarios").select("id, rol").eq("id", userId).single();
+    .from("usuarios").select("id, rol, eliminado, estado_aprobacion").eq("id", userId).single();
   if (userError || !usuario) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   if (usuario.rol !== "chofer") return NextResponse.json({ error: "Prohibido" }, { status: 403 });
+  // Cuenta bloqueada o eliminada: no opera ni lee (bloqueo inmediato, 2026-10-11).
+  { const bloqueo = motivoBloqueoCuenta(usuario, "en_curso"); if (bloqueo) return NextResponse.json({ error: bloqueo }, { status: 403 }); }
 
   // ── 2. Body ────────────────────────────────────────────────────────────────
   let carga_id: unknown, lat: unknown, lng: unknown;

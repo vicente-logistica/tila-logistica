@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { resolverUsuario } from "../../../../../lib/auth/sesion";
+import { motivoBloqueoCuenta } from "../../../../../lib/estadoCuenta";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -48,6 +49,12 @@ export async function PATCH(
   // Acepta también la sesión de alcance "registro" (alta de chofer): estas rutas son las únicas que la admiten.
   const userId = resolverUsuario(req, { permitirAlcanceRegistro: true }).userId;
   if (!userId) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+  // Cuenta bloqueada o eliminada: no opera (bloqueo inmediato, 2026-10-11).
+  {
+    const { data: cuenta } = await supabaseAdmin.from("usuarios").select("id, rol, eliminado, estado_aprobacion").eq("id", userId).maybeSingle();
+    const bloqueo = motivoBloqueoCuenta(cuenta, "en_curso");
+    if (bloqueo) return NextResponse.json({ error: bloqueo }, { status: 403 });
+  }
 
   // ── 2. Verificar ownership ─────────────────────────────────────────────────
   const { data: vehiculo } = await supabaseAdmin

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { resolverUsuario } from "../../../lib/auth/sesion";
+import { motivoBloqueoCuenta } from "../../../lib/estadoCuenta";
 import { requerirSesion } from "../../../lib/auth/requerirSesion";
 import { procesarMisVehiculos } from "../../../lib/vehiculosServidor";
 import { almacenSupabase, baseStorage } from "../../../lib/almacenSupabase";
@@ -40,13 +41,15 @@ export async function POST(req: Request) {
 
   const { data: usuario } = await supabaseAdmin
     .from("usuarios")
-    .select("id, rol")
+    .select("id, rol, eliminado, estado_aprobacion")
     .eq("id", userId)
     .maybeSingle();
 
   if (!usuario || usuario.rol !== "chofer") {
     return NextResponse.json({ error: "No autorizado" }, { status: 403 });
   }
+  // Cuenta bloqueada o eliminada: no opera (bloqueo inmediato, 2026-10-11). Un chofer pendiente sí completa su alta.
+  { const bloqueo = motivoBloqueoCuenta(usuario, "en_curso"); if (bloqueo) return NextResponse.json({ error: bloqueo }, { status: 403 }); }
 
   // ── 2. Leer body y construir payload con whitelist ─────────────────────────
   let body: any;

@@ -315,6 +315,6 @@ test("admin: polling 30 s / inactividad 10 min con pollingVisible; ya no hay set
 
 test("admin: las recargas explícitas tras acciones administrativas siguen igual", () => {
   assert.equal((admin.match(/await cargarUsuarios\(\);/g) ?? []).length, 5);
-  assert.equal((admin.match(/await cargarViajes\(\);/g) ?? []).length, 3); // + liberar viaje (2026-10-11)
+  assert.equal((admin.match(/await cargarViajes\(\);/g) ?? []).length, 4); // + liberar viaje y reasignar incidencia (2026-10-11)
   assert.match(admin, /onRecargar=\{cargarViajes\}/);
 });

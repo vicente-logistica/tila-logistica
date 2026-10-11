@@ -1,4 +1,5 @@
 // Independiente del módulo de empresas: lo usan el chofer independiente y el cliente con el módulo apagado.
+import { motivoBloqueoCuenta } from "./estadoCuenta.ts";
 import { firmarReferencias, delChofer, SEGUNDOS_URL_FIRMADA, type AlmacenPrivado } from "./archivosPrivados.ts";
 
 type ClienteDb = { from: (tabla: string) => any }; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -40,10 +41,12 @@ const falla = (status: number, error: string): Resultado => ({ status, body: { e
 async function cuentaDeSesion(db: ClienteDb, userId: string, rol: "chofer" | "cliente"):
   Promise<{ ok: true; vehiculo_activo_id: number | string | null } | { ok: false; r: Resultado }> {
   if (!RE_UUID.test(userId)) return { ok: false, r: falla(401, "No autorizado") };
-  const u = await db.from("usuarios").select("id, rol, eliminado, vehiculo_activo_id").eq("id", userId).maybeSingle();
+  const u = await db.from("usuarios").select("id, rol, eliminado, estado_aprobacion, vehiculo_activo_id").eq("id", userId).maybeSingle();
   if (u.error) return { ok: false, r: falla(500, "Error interno") };
   if (!u.data || u.data.eliminado || String(u.data.id) !== userId) return { ok: false, r: falla(401, "No autorizado") };
   if (u.data.rol !== rol) return { ok: false, r: falla(403, "No autorizado") };
+  // Cuenta bloqueada (bloqueo inmediato del admin, 2026-10-11): no opera ni lee.
+  { const bloqueo = motivoBloqueoCuenta(u.data, "en_curso"); if (bloqueo) return { ok: false, r: falla(403, bloqueo) }; }
   return { ok: true, vehiculo_activo_id: u.data.vehiculo_activo_id ?? null };
 }
 

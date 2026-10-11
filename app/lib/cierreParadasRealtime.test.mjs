@@ -121,21 +121,21 @@ test("liberar antes del retiro: vuelve a 'pendiente' sin chofer, conserva parada
   const a = db.T.auditoria_operaciones.at(-1);
   assert.equal(a.accion, "liberar_viaje");
   assert.equal(a.usuario_id, ADMIN);
-  assert.deepEqual(a.detalle, { chofer_anterior: BLOQ, estado_anterior: "Chofer asignado", pago_estado: null, motivo: "fraude confirmado", forzado: false });
+  assert.deepEqual(a.detalle, { chofer_anterior: BLOQ, estado_anterior: "Chofer asignado", pago_estado: null, motivo: "fraude confirmado" });
+  assert.equal(r.body.incidencia, false);
   // el update va condicionado al chofer y al estado leídos
   const upd = db.log.find((x) => x.tabla === "cargas" && x.op === "update");
   assert.deepEqual(upd.filtros.map((f) => [f.c, f.v]), [["id", 5], ["chofer_id", BLOQ], ["estado", "Chofer asignado"]]);
 });
 
-test("liberar con la carga ya retirada exige confirmación explícita (forzar)", async () => {
+test("liberar con la carga ya retirada: NUNCA vuelve a disponibles (ni con forzar); pasa a Incidencia con el mismo chofer", async () => {
   const db = base();
-  const r1 = await procesarLiberarViaje(db, ADMIN, { carga_id: 4, motivo: "disposición legal" });
-  assert.equal(r1.status, 409);
-  assert.equal(r1.body.requiere_forzar, true);
-  assert.equal(db.T.cargas.find((x) => x.id === 4).chofer_id, SUSP);
-  const r2 = await procesarLiberarViaje(db, ADMIN, { carga_id: 4, motivo: "disposición legal", forzar: true });
-  assert.equal(r2.status, 200);
-  assert.equal(db.T.auditoria_operaciones.at(-1).detalle.forzado, true);
+  const r = await procesarLiberarViaje(db, ADMIN, { carga_id: 4, motivo: "disposición legal", forzar: true }, "cookie", AHORA);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.incidencia, true);
+  const c = db.T.cargas.find((x) => x.id === 4);
+  assert.deepEqual([c.estado, c.chofer_id, c.tracking], ["Incidencia", SUSP, false]);
+  assert.equal(db.T.auditoria_operaciones.at(-1).accion, "abrir_incidencia");
 });
 
 test("liberar: si el viaje cambió en el medio no pisa nada (409)", async () => {
@@ -340,7 +340,7 @@ const RUTAS_CRITICAS = [
   "app/api/admin/usuarios/[id]/estado/route.ts", "app/api/admin/usuarios/[id]/route.ts", "app/api/admin/usuarios/route.ts",
   "app/api/cargas/aceptar/route.ts", "app/api/cargas/estado/route.ts", "app/api/cargas/cancelar-chofer/route.ts",
   "app/api/cargas/cancelar-cliente/route.ts", "app/api/cargas/publicar/route.ts", "app/api/cargas/republicar/route.ts",
-  "app/api/cargas/evidencia/route.ts", "app/api/cargas/paradas/completar/route.ts",
+  "app/api/cargas/evidencia/route.ts", "app/api/cargas/paradas/completar/route.ts", "app/api/admin/cargas/incidencia/reasignar/route.ts",
   "app/api/chofer/billetera/route.ts", "app/api/chofer/billetera/acreditar/route.ts", "app/api/mercadopago/crear-preferencia/route.ts",
 ];
 

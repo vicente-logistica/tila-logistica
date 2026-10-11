@@ -19,7 +19,7 @@ const colorEstado = (estado: string) => {
 };
 
 const puedeOcultar = (viaje: any): boolean => {
-  const estadosActivos = ["Chofer asignado", "En camino", "Carga retirada", "En ruta", "Descarga completada"];
+  const estadosActivos = ["Chofer asignado", "En camino", "Carga retirada", "En ruta", "Descarga completada", "Incidencia"];
   return !estadosActivos.includes(viaje.estado || "");
 };
 

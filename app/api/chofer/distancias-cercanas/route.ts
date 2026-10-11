@@ -8,6 +8,7 @@ import {
 import { CONCURRENCIA_MAXIMA_DIRECTIONS } from "../../../lib/geo/config";
 import { leerRadioMatching } from "../../../lib/configuracionRadio";
 import { resolverUsuario } from "../../../lib/auth/sesion";
+import { motivoBloqueoCuenta } from "../../../lib/estadoCuenta";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -55,9 +56,11 @@ export async function POST(req: Request) {
   if (!userId) return NextResponse.json({ error: "missing x-user-id" }, { status: 401 });
 
   const { data: usuario, error: userError } = await supabaseAdmin
-    .from("usuarios").select("id, rol").eq("id", userId).single();
+    .from("usuarios").select("id, rol, eliminado, estado_aprobacion").eq("id", userId).single();
   if (userError || !usuario) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   if (usuario.rol !== "chofer") return NextResponse.json({ error: "Prohibido" }, { status: 403 });
+  // Cuenta bloqueada o eliminada: no opera ni lee (bloqueo inmediato, 2026-10-11).
+  { const bloqueo = motivoBloqueoCuenta(usuario, "en_curso"); if (bloqueo) return NextResponse.json({ error: bloqueo }, { status: 403 }); }
 
   // ── 2. Body ────────────────────────────────────────────────────────────────
   let body: any;
