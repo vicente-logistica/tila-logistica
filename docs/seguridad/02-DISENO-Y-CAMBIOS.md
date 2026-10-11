@@ -2,6 +2,7 @@
 
 Regla: **más seguro + mismas funciones + mismo comportamiento.** Nuevo sistema primero, validación después, sistema viejo se retira al final.
 Restore point: `C:\Users\Martin\Documents\logistica-app-RESTORE-2026-09-18\` (ver su `RESTORE.md`).
+Fase 0 · contención C1–C5 (Firewall de Vercel, policies y permisos anon de Supabase): ver [03-FASE0-CONTENCION.md](03-FASE0-CONTENCION.md).
 
 ---
 ## 1. Cambios implementados localmente (nada desplegado, nada tocó Supabase/producción)
