@@ -47,14 +47,19 @@ tocar nada y se ajusta el texto antes de producción.
 C4 le quita a la anon el permiso de leer `rol`. Postgres no exige ese permiso para evaluar una policy, pero **se verifica en
 staging** corriendo la regresión con `--aplicadas=C3,C4` antes de llevar ambas a producción.
 
+**Integración con `feat/empresas-fase1`:** C5B va antes que S4 (`viaje_evidencias`) y S6 (`paradas_viaje`), que borran las
+mismas policies y además revocan los permisos de tabla. Si se revierte C5B con S4/S6 ya aplicadas, la policy de INSERT vuelve
+pero sin permiso de tabla, así que no reabre nada. Los rollbacks van siempre en orden inverso; orden completo en
+`07-PLAN-DESPLIEGUE-SEGURIDAD.md` §2.
+
 ## 2. Herramientas
 
 | Archivo | Para qué | ¿Se conecta? |
 |---|---|---|
 | `docs/seguridad/fase0/VERIFICAR-ESTADO-PREVIO.sql` | Confirma, antes de aplicar, que la base sigue como en la foto de producción. Una fila por chequeo con `ok` | Lo corre el usuario en el SQL Editor (solo lectura de catálogos) |
 | `docs/seguridad/fase0/VERIFICAR-ESTADO-POSTERIOR.sql` | Confirma que cada medida aplicada quedó bien | Ídem |
-| `scripts/staging/smoke/consultas-anon-frontend.mjs` | Inventario de las 24 consultas anon del navegador (fuente única) | No |
-| `scripts/staging/smoke/regresion-anon.mjs` | Regresión contra **staging**: R (las 24 consultas siguen funcionando) y X (lo cerrado está cerrado) | Sí, **solo staging** (guardas abajo) |
+| `scripts/staging/smoke/consultas-anon-frontend.mjs` | Inventario de las consultas anon del navegador (fuente única). Tras integrar con `feat/empresas-fase1` quedan 8 (R01–R08, todas lecturas de `usuarios`): R09–R24 pasaron a la API del servidor | No |
+| `scripts/staging/smoke/regresion-anon.mjs` | Regresión contra **staging**: R (las consultas del inventario siguen funcionando) y X (lo cerrado está cerrado) | Sí, **solo staging** (guardas abajo) |
 | `scripts/staging/smoke/regresion-anon.test.mjs` | Tests locales del script anterior con un Supabase falso | No |
 | `supabase/tests/fase0Contencion.test.mjs` | Test estático (entra en `npm test`): estructura de migraciones/rollbacks, columnas coherentes, verificaciones de solo lectura, y que el inventario coincida con el código | No |
 
@@ -67,7 +72,7 @@ Ambos SQL de verificación pasan el auditor `scripts/staging/auditar-sql-solo-le
    producción), todos los usuarios tienen email `@tila-staging.invalid` (como mucho 200) y existe el admin ficticio del seed.
    Si algo no cierra, no se ejecuta **ninguna** prueba (código 2).
 3. **Escrituras** solo con `--escrituras` **y** `TILA_REGRESION_ESCRITURAS=<ref de staging>`. Solo se intentan escrituras que la medida
-   debe rechazar (y R24, la única escritura anon que la app usa, sobre una parada ficticia que se restaura). Para medidas no
+   debe rechazar (la app ya no escribe con la anon: R24, completar paradas, pasó a la API). Para medidas no
    declaradas en `--aplicadas`, las escrituras se saltean.
 4. **Incidente:** si una escritura que debía fallar es permitida, la corrida **se detiene**, deshace lo escrito (por id + marcador
    de la corrida), deja una constancia JSON en `TILA_REGRESION_INCIDENTES_DIR` (por defecto `<tmp>/tila-regresion-anon`) y sale con

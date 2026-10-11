@@ -154,7 +154,7 @@ test("catálogo: una prueba R por cada consulta del inventario + las X de cada m
   assert.deepEqual(cat.filter((p) => p.grupo === "R").map((p) => p.id), CONSULTAS.map((q) => q.id));
   assert.deepEqual(cat.filter((p) => p.grupo === "X").map((p) => p.medida).sort(), ["C2", "C3", "C4", "C4", "C5A", "C5B"]);
   for (const p of cat) assert.equal(typeof p.ejecutar, "function", p.id);
-  assert.deepEqual(cat.filter((p) => p.escribe).map((p) => p.id), ["R24", "X-C2", "X-C5A", "X-C5B"]);
+  assert.deepEqual(cat.filter((p) => p.escribe).map((p) => p.id), ["X-C2", "X-C5A", "X-C5B"]);
 });
 test("--listar describe todas las pruebas y aclara que no se conecta", () => {
   const t = RG.formatearListado();
@@ -217,13 +217,12 @@ test("sin medidas (estado de producción): todas las R pasan y las X confirman q
   const m = sembrar(crearMundo());
   const r = await correr(m, { aplicadas: [] });
   for (const q of CONSULTAS.filter((x) => !x.escribe)) assert.equal(r.por[q.id].estado, "PASS", `${q.id}: ${r.por[q.id].observado}`);
-  assert.equal(r.por.R24.estado, "SKIP");
   assert.equal(r.por["X-C3"].estado, "PASS"); assert.equal(r.por["X-C4a"].estado, "PASS"); assert.equal(r.por["X-C4b"].estado, "PASS");
   for (const id of ["X-C2", "X-C5A", "X-C5B"]) assert.equal(r.por[id].estado, "SKIP", id);
   assert.equal(r.resumen.codigo, 0);
   assert.ok(m.bitacora.every((b) => b.op === "select"), "sin --escrituras no se escribe NADA");
 });
-test("todas las medidas aplicadas + escrituras: las 24 R siguen funcionando y todo lo cerrado está cerrado", async () => {
+test("todas las medidas aplicadas + escrituras: todas las R siguen funcionando y todo lo cerrado está cerrado", async () => {
   const m = sembrar(crearMundo({ medidas: TODAS }));
   const parada5 = JSON.stringify(m.T.paradas_viaje.find((p) => p.id === 5));
   const chofer3 = JSON.stringify(m.T.usuarios.find((u) => u.id === D.ID.chofer3));
@@ -231,7 +230,7 @@ test("todas las medidas aplicadas + escrituras: las 24 R siguen funcionando y to
   for (const x of r.resultados) assert.equal(x.estado, "PASS", `${x.id}: ${x.observado}`);
   assert.equal(r.resumen.codigo, 0);
   assert.equal(r.incidentes.length, 0);
-  assert.equal(JSON.stringify(m.T.paradas_viaje.find((p) => p.id === 5)), parada5, "R24 restaura la parada");
+  assert.equal(JSON.stringify(m.T.paradas_viaje.find((p) => p.id === 5)), parada5, "la parada queda intacta");
   assert.equal(JSON.stringify(m.T.usuarios.find((u) => u.id === D.ID.chofer3)), chofer3, "el chofer3 queda intacto");
   assert.equal(marcasRestantes(m), 0, "no quedan filas con marcador");
 });
@@ -262,12 +261,6 @@ test("C4 que cierra una columna que el navegador necesita (telefono) → las R a
 test("C4 declarada pero sin efecto → X-C4a y X-C4b FALLAN", async () => {
   const r = await correr(sembrar(crearMundo()), { aplicadas: ["C4"] });
   assert.equal(r.por["X-C4a"].estado, "FAIL"); assert.equal(r.por["X-C4b"].estado, "FAIL");
-});
-test("si la app ya no puede completar paradas (R24) → FAIL, y la parada se restaura igual", async () => {
-  const m = sembrar(crearMundo({ sabotaje: { paradasUpdateRoto: true } }));
-  const r = await correr(m, { aplicadas: [], escrituras: true });
-  assert.equal(r.por.R24.estado, "FAIL");
-  assert.equal(m.T.paradas_viaje.find((p) => p.id === 5).estado, "pendiente");
 });
 
 // ═══════════════ INCIDENTES: escritura prohibida permitida → se detiene, deshace y deja constancia ═══════════════
@@ -323,13 +316,6 @@ test("excepción en una prueba que ESCRIBE (red caída tras el INSERT): se detie
   assert.ok(r.avisos.some((a) => /excepción en una prueba que escribe/.test(a)));
   assert.ok(r.restos.some((x) => /usuarios \(nombre\): 1 fila/.test(x)), r.restos.join(" | "));
   assert.notEqual(r.resumen.codigo, 0);
-});
-test("si falla la RESTAURACIÓN de la parada de R24, la corrida nunca termina en OK", async () => {
-  const m = sembrar(crearMundo());
-  const r = await correr(m, { aplicadas: [], escrituras: true, svc: svcQueFalla(m, { tabla: "paradas_viaje", op: "update" }) });
-  assert.equal(r.por.R24.estado, "PASS", "la escritura de la app funcionó");
-  assert.ok(r.avisos.some((a) => /NO se pudo restaurar la parada/.test(a)));
-  assert.equal(r.resumen.codigo, 1);
 });
 test("barrido de restos: corrida limpia → sin restos; sin escrituras → ni siquiera se consulta", async () => {
   const m = sembrar(crearMundo({ medidas: TODAS }));

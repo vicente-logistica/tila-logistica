@@ -1,7 +1,7 @@
 // Regresión de la clave anon para la Fase 0 de seguridad (contención C2–C5) — SOLO contra un Supabase de STAGING.
 // Procedimiento completo: docs/seguridad/03-FASE0-CONTENCION.md
 //
-//   R01–R24 : cada consulta que el navegador hace con la anon (scripts/staging/smoke/consultas-anon-frontend.mjs).
+//   R01–R08 : cada consulta que el navegador hace con la anon (scripts/staging/smoke/consultas-anon-frontend.mjs).
 //             Deben SEGUIR funcionando con cualquier combinación de medidas aplicadas.
 //   X…      : lo que cada medida cierra. Para las medidas declaradas en --aplicadas, debe estar CERRADO;
 //             para las no declaradas, se comprueba que sigue ABIERTO (así se detecta un --aplicadas equivocado).
@@ -25,8 +25,7 @@
 //        · TODOS los usuarios tienen email @tila-staging.invalid (en producción hay usuarios reales) y son ≤ 200;
 //        · existe el admin ficticio del seed.
 //   3. Escrituras (solo con --escrituras): además TILA_REGRESION_ESCRITURAS debe ser igual al ref de staging.
-//      Sin eso las pruebas que escriben quedan en SKIP. Solo se intentan escrituras que la medida DEBE rechazar
-//      (más R24, la única escritura anon que la app sigue usando, sobre una parada ficticia que se restaura).
+//      Sin eso las pruebas que escriben quedan en SKIP. Solo se intentan escrituras que la medida DEBE rechazar.
 //
 // Incidente: si una escritura que debía fallar resulta PERMITIDA, la corrida se DETIENE en ese punto (no se ejecuta
 // ninguna prueba más), se deshace exactamente lo escrito (por id + marcador de esta corrida, con la service_role), se
@@ -147,7 +146,7 @@ function pruebaLectura(q) {
   };
 }
 
-/** R24: la única escritura anon que la app sigue haciendo (completar una parada). Se restaura siempre. */
+/** Escritura anon que la app necesita (op "update" del inventario; hoy ninguna: R24 pasó a la API). Se restaura siempre. */
 function pruebaEscrituraPermitida(q) {
   return {
     id: q.id, grupo: "R", medida: null, escribe: true,
