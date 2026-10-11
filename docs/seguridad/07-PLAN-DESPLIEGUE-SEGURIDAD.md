@@ -1,7 +1,14 @@
 # Plan de implementación: fase 0, autenticación E4–E6 y migraciones S1–S7
 
-> **Estado (2026-10-11):** todo preparado **solo en local** (`feat/empresas-fase1` + `fix/fase0-contencion`). No se ejecutó
-> SQL ni se tocó Supabase, Vercel, staging ni producción. Cada paso de este documento **requiere autorización explícita**.
+> **Estado (2026-10-11, actualizado):** Etapa 0 **hecha** en local: auditoría `176d535`, merge de `fix/fase0-contencion`
+> `7b7a75e` (sin conflictos), inventario anon `53a9b3d`; `npm test` 541/541. Nada pusheado ni desplegado; no se ejecutó SQL
+> ni se tocó Supabase, Vercel, staging ni producción. Cada paso de este documento **requiere autorización explícita**.
+>
+> **Staging = proyecto Supabase `tila-staging` (organización separada) + la app levantada EN LOCAL con
+> `scripts/staging/levantar-staging.mjs`** (3 instancias en 127.0.0.1–3, modos legacy/dual/strict). No hace falta push,
+> deploy ni Vercel para staging. Aislamiento verificado sin red (2026-10-11): `levantar-staging --check` OK y
+> `verificar-entorno --local` 19 PASS / 0 FAIL; ninguna URL ni clave de Supabase coincide con producción. Única variable
+> compartida: `GOOGLE_SERVER_API_KEY` (comparte cuota con producción, no datos).
 > Complementa `03-FASE0-CONTENCION.md` (rama de fase 0), `05-CIERRE-VEHICULOS-DOCUMENTACION.md` y `06-REVISION-FINAL-PRE-FASE5.md`.
 
 ## 1. Inventario de lo que se despliega
@@ -22,10 +29,10 @@
 | S6 | lectura, alta y modificación anon de `paradas_viaje` | `20261012_cerrar_acceso_anon_paradas_viaje.sql` | sí (lectura + actualización) |
 | S7 | `cargas` y `mensajes_viaje` en la publicación de Realtime | `20261012_quitar_tablas_realtime_publico.sql` | sí |
 | R1 | Broadcast/Presence públicos de Realtime | Panel de Supabase → Realtime → Settings: desactivar *Allow public access* | volver a activarlo |
-| E4 | emisión de sesión firmada | Vercel: `TILA_SESSION_SECRET` (≥ 32 caracteres, distinto por entorno) | quitar la variable |
-| E5 | medición de dependencia del header | Vercel: `TILA_AUTH_MODE=dual` | `legacy` |
-| E5b | rutas críticas solo con sesión firmada | Vercel: `TILA_AUTH_MODE_CRITICAS=strict` | quitar la variable |
-| E6 | todas las rutas solo con sesión firmada | Vercel: `TILA_AUTH_MODE=strict` | `dual` |
+| E4 | emisión de sesión firmada | `TILA_SESSION_SECRET` (≥ 32 caracteres, distinto por entorno). Staging: ya está en `.env.staging`. Producción: Vercel | quitar la variable |
+| E5 | medición de dependencia del header | `TILA_AUTH_MODE=dual` (staging: instancia `dual` del launcher; producción: Vercel) | `legacy` |
+| E5b | rutas críticas solo con sesión firmada | `TILA_AUTH_MODE_CRITICAS=strict` | quitar la variable |
+| E6 | todas las rutas solo con sesión firmada | `TILA_AUTH_MODE=strict` (staging: instancia `strict`) | `dual` |
 | F1 | límite de intentos en rutas públicas | Firewall de Vercel (por diseñar) | desactivar |
 
 **Rutas críticas (E5b):** las 10 de `/api/admin/*` que usan el resolver (incluidas `admin/cargas/liberar` y
@@ -56,29 +63,43 @@ rutas (detalle en `08-AUDITORIA-PRE-MERGE-FASE0.md`). Requiere que `cargas.estad
    antes las migraciones S que esa versión necesitaba abiertas (ver §6).
 6. **Nunca borrar datos.** Ninguna migración borra filas; el rollback de S5 se niega si la auditoría tiene filas.
 
-## 3. Etapa 0 — Integración local (requiere autorización: merge local)
+## 3. Etapa 0 — Integración local (HECHA, 2026-10-11)
 
-1. Merge local de `fix/fase0-contencion` en `feat/empresas-fase1` (verificado: **sin conflictos de texto**; la rama solo
-   agrega archivos).
-2. **Actualizar el inventario de consultas anon** (`scripts/staging/smoke/consultas-anon-frontend.mjs`): simulado fuera del
-   repo (08 §5), el test de fase 0 da 53/55 y pide **quitar 16 entradas y agregar 0** (vehículos, documentación, paradas,
-   incluida R24, y evidencias; `SubirDocumentacion.tsx` sale de la lista de archivos con anon).
-3. Ajustar la regresión anon (`regresion-anon.mjs`) para que esas tablas pasen de "R: sigue funcionando" a "X: cerrado" a
-   medida que se aplican S1–S7 (`--aplicadas=…`).
-4. `npm test`, `tsc`, lint y la suite de `scripts/staging` en verde. Commit local.
+1. ✅ Merge local de `fix/fase0-contencion` (`7b7a75e`), sin conflictos.
+2. ✅ Inventario anon (`53a9b3d`): quitadas las 16 entradas obsoletas (R09–R24); quedan R01–R08, solo `usuarios`.
+3. ⏸ No hecho (no bloquea): la regresión anon tiene pruebas X solo para C2–C5. S1–S7 se verifican con las comprobaciones
+   de la tabla de §4.
+4. ✅ `npm test` 541/541, `tsc`, lint y suite de `scripts/staging` (526 pass / 0 fail / 51 skip) en verde.
 
 ## 4. Etapa 1 — Staging
 
-**Preparación (requiere autorización: Vercel staging)**
-- [ ] `TILA_SESSION_SECRET` (E4) en el entorno de staging; `TILA_AUTH_MODE` y `TILA_AUTH_MODE_CRITICAS` sin definir.
-- [ ] Deploy de la rama integrada a staging. Seed ficticio (choferes A/B aprobados, chofer suspendido, chofer bloqueado,
-      cliente C, cliente suspendido, admin, empresa con titular).
-- [ ] Recorrida completa de §8 en modo `legacy` (línea de base).
-- [ ] Solo lectura en la base de staging: `cargas.estado` sin CHECK ni trigger
-      (`select conname from pg_constraint where conrelid='public.cargas'::regclass and contype='c'` y
-      `select tgname from pg_trigger where tgrelid='public.cargas'::regclass and not tgisinternal`), para el estado `Incidencia`.
-- [ ] Línea de base de Realtime: con la consola abierta en el panel del chofer, publicar una carga y confirmar si aparece
-      `DEBUG_REALTIME_EVENT` (esperado: no, por RLS sin policies). Si aparece, S7 agrega demora (08 §4).
+**Paso 1: paridad de esquema y línea de base (staging, sin migraciones de seguridad).**
+
+Por qué va primero: el esquema de `tila-staging` es la foto de producción del 2026-09-19 y **no tiene** las migraciones de
+`main` posteriores (comisiones/radio/vuelta a casa en `configuracion_plataforma`, columnas geo de `cargas`, purga con
+`pg_cron`, documentos legales). `publicarCargaServidor.ts` inserta `origen_lat`… sin respaldo: sin paridad, publicar falla
+en staging y la línea de base no sirve. Staging debe quedar **igual a producción hoy**, ni más ni menos.
+
+| # | Acción | Quién / dónde | Escribe | Si falla o hay que revertir |
+|---|---|---|---|---|
+| 1.1 | Correr `docs/staging/LEER-ESQUEMA-PRODUCCION.sql` en el SQL Editor de **producción** y de **staging**; guardar cada `esquema_json` en el Escritorio (fuera del repo). `node scripts/staging/comparar-esquema-staging.mjs --prod <prod.json> --staging <staging.json>` | Usuario (SQL) + local | No (un solo SELECT de catálogos) | — |
+| 1.2 | Aplicar en staging, **en orden de fecha y solo las que 1.1 muestre presentes en producción**, las migraciones de `main` faltantes (candidatas: `20260725`, `20260922`×2, `20260928`, `20260929_radio…`, `20260930`, `20261001`, `20261002`). Pegar cada una entre `BEGIN;` y `COMMIT;` (no traen transacción propia). **No** aplicar `20260929_restringir…` (es C2) ni ninguna `20261009+` | SQL Editor de staging | Sí (solo esquema, aditivo) | Error → el `BEGIN` la deshace entera. Revertir la paridad = `docs/staging/sql/rollback-staging.sql` + 01–09 (staging solo tiene datos ficticios) |
+| 1.3 | Repetir 1.1 sobre staging → **sin diferencias** con producción. Revisa además `cargas.estado` sin CHECK ni trigger (necesario para `Incidencia`) | Usuario + local | No | Volver a 1.2 |
+| 1.4 | `node --env-file=.env.staging scripts/staging/verificar-entorno.mjs --remoto` (clave ↔ proyecto, solo lectura) | Local | No | FAIL → no seguir |
+| 1.5 | Seed: `node --env-file=.env.staging scripts/staging/seed/aplicar.mjs` (dry-run) y luego `… --aplicar --confirmar=<ref-staging>.supabase.co` | Local → staging | Sí (solo filas ficticias) | `… --aplicar --reset --confirmar=…` borra solo filas del seed |
+| 1.6 | `node --env-file=.env.staging scripts/staging/levantar-staging.mjs` (build + 3 instancias locales; E4 ya activo: `TILA_SESSION_SECRET` está en `.env.staging`) | Local | No | Ctrl+C |
+| 1.7 | Línea de base: `regresion-anon.mjs --aplicadas=ninguna` (sin `--escrituras`), recorrida de §8 en `http://127.0.0.1:3131` (legacy), y Realtime: consola abierta en el panel del chofer, publicar una carga y ver si aparece `DEBUG_REALTIME_EVENT` (esperado: no) | Local | Sí (viajes ficticios de §8) | `limpiar-pruebas.mjs` |
+
+**Criterio para pasar al Paso 2:** 1.3 sin diferencias, 1.4 PASS, regresión con todas las R en PASS y la recorrida de §8 sin
+errores (salvo pagos si no hay credenciales sandbox, y la reasignación, ver §9).
+
+**Paso 2: S5** (primera migración de seguridad; aditiva, sin dependencias): pegar
+`20261011_auditoria_operaciones.sql` (trae su `BEGIN/COMMIT` y aborta si queda mal) → bloquear un chofer de prueba desde
+el admin → fila `cuenta_bloquear` en `auditoria_operaciones`. Revertir: `rollbacks/20261011_auditoria_operaciones.rollback.sql`
+(se niega si la tabla tiene filas; sin la tabla el código sigue y audita en logs). Después, la tabla siguiente.
+
+**Android contra staging:** el launcher escucha solo en loopback, así que el APK no llega. Se resuelve después del Paso 2
+(instancia en la IP de la red local); no bloquea la base.
 
 **Base de staging (requiere autorización: SQL en staging), una por vez:**
 
@@ -96,7 +117,7 @@ rutas (detalle en `08-AUDITORIA-PRE-MERGE-FASE0.md`). Requiere que `cargas.estad
 Tras **cada** paso: repetir los flujos de §8 que tocan esa tabla y revisar los logs de Supabase (sin errores de
 service_role ni de Storage `sign`). Ensayo de **rollback y reaplicación** de cada migración en staging.
 
-**Autenticación en staging (requiere autorización: variables de Vercel staging):**
+**Autenticación en staging (sin Vercel: las instancias `dual` y `strict` del launcher; `TILA_AUTH_MODE_CRITICAS` se agrega al entorno del launcher):**
 1. **E5** `TILA_AUTH_MODE=dual` — 48 h mínimo. Medir `[auth-migracion]` en los logs: requests que todavía llegan solo con
    header (`sesion=ausente`) o con sesión de **otra** cuenta (`sesion=DISTINTA`, siempre investigar).
 2. **E5b** `TILA_AUTH_MODE_CRITICAS=strict` — `curl` con solo `x-user-id` a una ruta crítica → 401; el resto sigue igual.
@@ -149,13 +170,13 @@ equivalente (línea inalcanzable, ver 08 §6).
 **Web**
 - [ ] Login de cada rol → cookie `tila_sesion` HttpOnly/Secure/SameSite=Lax.
 - [ ] Cliente: cotizar, publicar con paradas intermedias, pagar (sandbox), ver chofer, vehículo y **paradas**, historial con
-      paradas, cancelar.
+      paradas, cancelar. (Pagos solo si `.env.staging` tiene credenciales sandbox `TEST-…`; hoy no las tiene.)
 - [ ] Chofer: cargas disponibles **con sus paradas**, aceptar, avanzar estados, GPS, **completar cada parada** (hora del
       servidor), evidencias con foto, finalizar, cobrar.
 - [ ] Admin: viajes con paradas, evidencias, documentos, aprobar, suspender, **bloqueo inmediato** (pide motivo, avisa viajes
       en curso), reactivar.
 - [ ] **Liberar** antes del retiro → vuelve a disponibles. **Liberar** con la carga retirada → `Incidencia` (no aparece en
-      disponibles; el cliente la ve; el admin la ve en activos con la última posición) → **Reasignar** a un chofer aprobado →
+      disponibles; el cliente la ve; el admin la ve en activos con la última posición) → *(en suspenso hasta implementar la decisión 3, §9)* **Reasignar** a un chofer aprobado →
       sigue en "Carga retirada" con el chofer nuevo, que no puede cancelarla y la termina y cobra. Auditoría:
       `abrir_incidencia`, `reasignar_incidencia`.
 - [ ] Botones de estado del admin: no aparecen en una incidencia ni en viajes sin chofer; "pendiente" no existe.
@@ -187,10 +208,13 @@ equivalente (línea inalcanzable, ver 08 §6).
 **Listo en local (sin ejecutar):** código de todo lo anterior; migraciones y rollbacks C2–C5 (rama fase 0) y S1–S7; tests;
 este plan; auditoría previa al merge (`08-AUDITORIA-PRE-MERGE-FASE0.md`).
 
-**Decisiones de negocio pendientes (no bloquean el despliegue):** liquidación al chofer anterior de un viaje reasignado;
-cierre de una incidencia sin reasignar (devolución, siniestro, decomiso); si el chofer nuevo debe aceptar la reasignación en
-la app.
+**Decisiones de negocio (tomadas el 2026-10-11, SIN implementar):** (1) viaje reasignado: no pagar automáticamente al
+chofer anterior; registrar el tramo realizado y compensación resuelta por administración, sin pagos duplicados; (2) cierre
+administrativo de incidencias por causa documentada, sin borrar nada; (3) el chofer nuevo **acepta** la reasignación y hasta
+entonces la custodia sigue en el anterior. **La reasignación actual asigna sin aceptación y contradice (3):** en staging no se
+usa (la verificación de §8 queda en suspenso) y **no puede llegar a producción** sin implementar (3) o desactivar el botón.
+No bloquea los pasos de base ni de autenticación.
 
-**Necesita tu autorización, cada uno por separado:** merge local de la rama de fase 0 y su commit (Etapa 0); variables y
-deploy en Vercel staging; cada SQL en staging; cambio de Realtime en el panel de staging; luego, cada paso de producción;
-reglas F1 del Firewall; push/merge a `main`.
+**Necesita tu autorización, cada uno por separado:** cada SQL en staging (Paso 1.2, seed, S5 y siguientes); cambio de
+Realtime en el panel de staging; luego, cada paso de producción (incluye push y deploy en Vercel); reglas F1 del Firewall;
+merge a `main`.
