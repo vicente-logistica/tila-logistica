@@ -34,8 +34,11 @@ Regla central `app/lib/estadoCuenta.ts`, aplicada en cada ruta que opera, con el
 header) y cada acción queda en `auditoria_operaciones` (S5); si la tabla aún no existe, en los logs (`[auditoria]`). No puede
 crear operaciones.
 
-**A confirmar:** un **chofer** suspendido puede terminar los viajes que ya tenía aceptados (no aceptar nuevos ni ponerse en
-línea). El chat (`/api/chat/*`) no se bloquea por estado.
+**Decidido (2026-10-11):** un chofer **suspendido** termina los viajes ya aceptados (GPS, paradas, evidencias, cobro) pero no
+acepta nuevos ni se pone en línea. Para fraude, riesgo grave o disposición legal el admin usa el **bloqueo inmediato**
+(`estado_aprobacion = "bloqueado"`, con motivo y auditado): corta también lo que está en curso y el admin **libera** sus viajes
+para reasignarlos (`POST /api/admin/cargas/liberar`). Chat: una cuenta suspendida solo escribe sobre viajes en curso (auditado);
+bloqueada o eliminada no escribe. No se borra ningún dato. Detalle y plan de despliegue: `07-PLAN-DESPLIEGUE-SEGURIDAD.md`.
 
 ## 3. Archivos privados: autorización real
 
@@ -75,7 +78,8 @@ antes que cualquier migración (las versiones viejas en caché sí leen con la a
 1. **`TILA_AUTH_MODE=legacy`** (§1): suplantación de cualquier usuario en 35 rutas. Crítica.
 2. **Fase 0 sin aplicar en producción** (C2–C5 en `fix/fase0-contencion`): la anon modifica `usuarios` (incluido `rol`), lee
    columnas sensibles y los ids de admins, crea usuarios, paradas y evidencias.
-3. **`paradas_viaje`**: lectura y actualización anónimas (direcciones, contactos de retiro/entrega).
+3. **`paradas_viaje`**: lectura y actualización anónimas (direcciones, contactos de retiro/entrega). *Código y S6 preparados
+   (2026-10-11), sin aplicar.*
 4. **Rutas públicas sin límite de intentos**: login, altas, `distancia` (costo de la API de mapas), invitaciones.
 5. **Chofer pendiente/rechazado**: no inicia sesión, pero en `legacy` podría operar rutas "en curso" con el header (se cierra con
    `strict`).
@@ -85,10 +89,10 @@ antes que cualquier migración (las versiones viejas en caché sí leen con la a
 
 1. E4–E6 (configuración de Vercel; el código ya está listo).
 2. Aplicar fase 0 y S1–S5 en staging y producción, en orden.
-3. Cierre de `paradas_viaje` (llevar la actualización de paradas de `viaje-activo` a la API) y del Realtime con anon.
+3. ~~Cierre de `paradas_viaje` y del Realtime con anon~~ → preparado (S6, S7, R1; ver `07-PLAN-DESPLIEGUE-SEGURIDAD.md`).
 4. Límite de intentos en el Firewall de Vercel para rutas públicas.
 5. Panel admin para consultar `auditoria_operaciones` (hoy, por SQL).
-6. Decisiones: chofer suspendido con viaje en curso; chat de cuentas suspendidas.
+6. ~~Decisiones: chofer suspendido con viaje en curso; chat de cuentas suspendidas~~ → decididas e implementadas (§2).
 
 ## 8. Verificaciones en staging (no ejecutadas)
 

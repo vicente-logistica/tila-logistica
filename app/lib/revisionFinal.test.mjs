@@ -95,7 +95,7 @@ test("rutas de operación: cada una aplica la regla con el tipo correcto y lee e
   // nuevas operaciones del cliente (ya cubiertas por la revisión anterior)
   for (const p of ["app/lib/publicarCargaServidor.ts", "app/api/cargas/republicar/route.ts", "app/api/tarifas/cotizar/route.ts",
     "app/api/mercadopago/crear-preferencia/route.ts"]) {
-    assert.match(leer(p), /estado_aprobacion === "suspendido"/, p);
+    assert.match(leer(p), /motivoBloqueoCuenta\(usuario, "nueva"\)/, p);
   }
 });
 

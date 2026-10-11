@@ -2,6 +2,7 @@ import { leerConfiguracionComisiones } from "./configuracionComisiones.ts";
 import { autorizarEmpresa } from "./empresas/autorizarEmpresa.ts";
 import { cotizarCarga, camposEconomicosCarga, TIPOS_VEHICULO_VALIDOS } from "./cotizacion.ts";
 import type { ResultadoRutaPublicacion } from "./geo/rutaPublicacion.ts";
+import { motivoBloqueoCuenta } from "./estadoCuenta.ts";
 
 /**
  * Lógica de POST /api/cargas/publicar, separada del handler para testearla con dobles.
@@ -58,9 +59,7 @@ export async function procesarPublicacion(
   if (userError || !usuario) return error(401, "No autorizado: usuario no encontrado");
   if (usuario.eliminado) return error(403, "Esta cuenta ha sido eliminada.");
   if (usuario.rol !== "cliente") return error(403, "Prohibido: solo clientes pueden publicar viajes");
-  if (usuario.estado_aprobacion === "suspendido") {
-    return error(403, "Tu cuenta está suspendida. Contactá al administrador para reactivarla.");
-  }
+  { const bloqueo = motivoBloqueoCuenta(usuario, "nueva"); if (bloqueo) return error(403, bloqueo); }
 
   // ── 2. Campos obligatorios (mismas validaciones y mensajes que antes) ──────
   if (body === BODY_JSON_INVALIDO) return error(400, "Body JSON inválido");

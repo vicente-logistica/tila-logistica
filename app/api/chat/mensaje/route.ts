@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { resolverUsuario } from "../../../lib/auth/sesion";
+import { motivoChatCuenta } from "../../../lib/chatCuenta";
+import { registrarAuditoria } from "../../../lib/auditoria";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -26,7 +28,7 @@ export async function POST(req: Request) {
   // ── 2-3. Verificar usuario en BD ─────────────────────────────────────────────
   const { data: usuario, error: userError } = await supabaseAdmin
     .from("usuarios")
-    .select("id, rol, nombre")
+    .select("id, rol, nombre, eliminado, estado_aprobacion")
     .eq("id", userId)
     .single();
 
@@ -68,7 +70,7 @@ export async function POST(req: Request) {
   // ── 6. Buscar carga ───────────────────────────────────────────────────────────
   const { data: carga, error: cargaError } = await supabaseAdmin
     .from("cargas")
-    .select("id, cliente_id, chofer_id")
+    .select("id, cliente_id, chofer_id, estado")
     .eq("id", viaje_id)
     .single();
 
@@ -96,6 +98,19 @@ export async function POST(req: Request) {
       { error: "Prohibido: no tenés permiso para escribir en este canal" },
       { status: 403 },
     );
+  }
+
+  // ── 7b. Estado de la cuenta (decisión 2026-10-11) ──────────────────────────
+  // Cuenta suspendida: no inicia conversaciones nuevas; solo escribe sobre un viaje EN CURSO del que es parte, y queda
+  // auditado (supervisión del admin). Bloqueada o eliminada: no escribe.
+  const motivoChat = motivoChatCuenta(usuario, carga);
+  if (motivoChat) return NextResponse.json({ error: motivoChat }, { status: 403 });
+  if (usuario.estado_aprobacion === "suspendido" && usuario.rol !== "admin") {
+    await registrarAuditoria(supabaseAdmin, {
+      usuario_id: String(usuario.id), rol: usuario.rol, accion: "chat_mensaje", recurso: `carga:${carga.id}`,
+      estado_cuenta: usuario.estado_aprobacion, fuente_sesion: resolverUsuario(req).fuente ?? null,
+      detalle: { tipo_chat: tipoValidado, estado_viaje: carga.estado, largo: mensaje.trim().length },
+    });
   }
 
   // ── 8. Insertar — remitente_rol y remitente_nombre siempre desde la BD ────────

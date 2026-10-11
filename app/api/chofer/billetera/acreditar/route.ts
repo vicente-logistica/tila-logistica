@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { resolverUsuario } from "../../../../lib/auth/sesion";
+import { resolverUsuario, CRITICA } from "../../../../lib/auth/sesion";
 import { motivoBloqueoCuenta } from "../../../../lib/estadoCuenta";
 
 export const runtime = "nodejs";
@@ -16,7 +16,7 @@ const supabaseAdmin = createClient(_url, _roleKey);
 
 export async function POST(req: Request) {
   // ── 1. Leer header de identificación ──────────────────────────────────────
-  const userId = resolverUsuario(req).userId;
+  const userId = resolverUsuario(req, CRITICA).userId;
   if (!userId) {
     return NextResponse.json({ error: "No autorizado: falta x-user-id" }, { status: 401 });
   }

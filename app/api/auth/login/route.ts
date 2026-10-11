@@ -94,6 +94,10 @@ export async function POST(req: Request) {
     if (usuario.eliminado) {
       return NextResponse.json({ error: "Esta cuenta ha sido eliminada." }, { status: 403 });
     }
+    // Bloqueo operativo inmediato del admin (fraude, riesgo grave, disposición legal): ningún rol inicia sesión.
+    if (usuario.estado_aprobacion === "bloqueado") {
+      return NextResponse.json({ error: "Tu cuenta está bloqueada por el administrador. Contactá a TILA." }, { status: 403 });
+    }
 
     // ── 4. Validaciones de estado según rol ───────────────────────────────────
     if (usuario.rol === "chofer") {

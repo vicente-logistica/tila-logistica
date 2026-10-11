@@ -37,7 +37,7 @@ const NO_ENCONTRADA = { ok: false as const, status: 404 as const, error: "Empres
  * Cuentas que TILA dio de baja: con la cuenta suspendida o rechazada no se gestiona ninguna empresa, aunque la cookie de
  * sesión (90 días) siga vigente. `pendiente` NO bloquea: es el valor por defecto de clientes y cuentas `empresa`.
  */
-export const ESTADOS_CUENTA_BLOQUEADOS = ["suspendido", "rechazado"];
+export const ESTADOS_CUENTA_BLOQUEADOS = ["suspendido", "rechazado", "bloqueado"];
 
 /** Usuario de la sesión: debe existir, no estar eliminado y no tener la cuenta suspendida ni rechazada. */
 export async function usuarioDeSesion(db: ClienteDb, userId: string | null):

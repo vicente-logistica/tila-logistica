@@ -5,7 +5,7 @@ import {
   type RechazoAceptacion,
 } from "../../../lib/aceptarCarga";
 import { leerRadioMatching } from "../../../lib/configuracionRadio";
-import { resolverUsuario } from "../../../lib/auth/sesion";
+import { resolverUsuario, CRITICA } from "../../../lib/auth/sesion";
 import { motivoBloqueoCuenta } from "../../../lib/estadoCuenta";
 
 export const runtime = "nodejs";
@@ -26,7 +26,7 @@ const rechazar = ({ status, codigo, error }: RechazoAceptacion) =>
 
 export async function POST(req: Request) {
   // ── 1. Leer x-user-id ────────────────────────────────────────────────────
-  const userId = resolverUsuario(req).userId;
+  const userId = resolverUsuario(req, CRITICA).userId;
   if (!userId) {
     return NextResponse.json({ error: "No autorizado: falta x-user-id" }, { status: 401 });
   }
@@ -51,10 +51,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Prohibido: solo choferes pueden aceptar viajes" }, { status: 403 });
   }
 
-  if (usuario.estado_aprobacion === "suspendido") {
-    return NextResponse.json({ error: "Tu cuenta está suspendida. Contactá al administrador para reactivarla." }, { status: 403 });
-  }
-  // Operación NUEVA: además, solo un chofer aprobado (pendiente o rechazado con una sesión vieja no acepta viajes).
+  // Operación NUEVA: solo un chofer aprobado (suspendido, bloqueado, pendiente o rechazado con una sesión vieja no acepta).
   { const bloqueo = motivoBloqueoCuenta(usuario, "nueva"); if (bloqueo) return NextResponse.json({ error: bloqueo }, { status: 403 }); }
 
   // ── 4. Leer body ──────────────────────────────────────────────────────────

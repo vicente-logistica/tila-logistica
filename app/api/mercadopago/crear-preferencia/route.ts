@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { MercadoPagoConfig, Preference } from "mercadopago";
 import { createClient } from "@supabase/supabase-js";
-import { resolverUsuario } from "../../../lib/auth/sesion";
+import { resolverUsuario, CRITICA } from "../../../lib/auth/sesion";
+import { motivoBloqueoCuenta } from "../../../lib/estadoCuenta";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,7 +18,7 @@ const supabaseAdmin = createClient(_prefSupabaseUrl, _prefServiceRoleKey);
 export async function POST(req: Request) {
   try {
     // ── 1. Autenticación: leer x-user-id del header ──────────────────────────
-    const userId = resolverUsuario(req).userId;
+    const userId = resolverUsuario(req, CRITICA).userId;
     if (!userId) {
       console.error("[MP] ❌ crear-preferencia — falta x-user-id en headers");
       return NextResponse.json({ error: "No autorizado" }, { status: 401 });
@@ -38,10 +39,8 @@ export async function POST(req: Request) {
       console.error("[MP] ❌ crear-preferencia — rol incorrecto:", usuario.rol, "user:", userId);
       return NextResponse.json({ error: "Prohibido" }, { status: 403 });
     }
-    // Cliente suspendido o eliminado: no opera (decisión de negocio 2026-10-10).
-    if (usuario.eliminado || usuario.estado_aprobacion === "suspendido") {
-      return NextResponse.json({ error: "Tu cuenta está suspendida. Contactá al administrador para reactivarla." }, { status: 403 });
-    }
+    // Cliente suspendido, bloqueado o eliminado: no opera (decisión de negocio 2026-10-10).
+    { const bloqueo = motivoBloqueoCuenta(usuario, "nueva"); if (bloqueo) return NextResponse.json({ error: bloqueo }, { status: 403 }); }
 
     // ── 3. Leer solo carga_id del body (monto y descripcion los ignoramos) ────
     const body = await req.json();

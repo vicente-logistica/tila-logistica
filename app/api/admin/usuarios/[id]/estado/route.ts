@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { resolverUsuario } from "../../../../../lib/auth/sesion";
+import { resolverUsuario, CRITICA } from "../../../../../lib/auth/sesion";
 import { suspenderEmpresasDeTitular } from "../../../../../lib/empresas/adminEmpresas";
+import { registrarAuditoria } from "../../../../../lib/auditoria";
+import { ESTADOS_EN_CURSO } from "../../../../../lib/liberarViaje";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,12 +18,12 @@ const supabaseAdmin = createClient(_url, _roleKey);
 
 type Accion =
   | "eliminar" | "restaurar"
-  | "aprobar" | "rechazar" | "suspender" | "reactivar"
+  | "aprobar" | "rechazar" | "suspender" | "bloquear" | "reactivar"
   | "doc_completa" | "doc_pendiente" | "doc_vencida";
 
 const ACCIONES_PERMITIDAS: Accion[] = [
   "eliminar", "restaurar",
-  "aprobar", "rechazar", "suspender", "reactivar",
+  "aprobar", "rechazar", "suspender", "bloquear", "reactivar",
   "doc_completa", "doc_pendiente", "doc_vencida",
 ];
 
@@ -31,7 +33,10 @@ const ACCION_A_UPDATE: Record<Accion, Record<string, unknown>> = {
   restaurar:     { eliminado: false },
   aprobar:       { estado_aprobacion: "aprobado" },
   rechazar:      { estado_aprobacion: "rechazado" },
-  suspender:     { estado_aprobacion: "suspendido" },
+  // Suspender: no inicia nada nuevo, pero termina lo que ya tiene en curso. Bloquear (fraude, riesgo grave, disposición
+  // legal): corta también lo que está en curso; el admin reasigna sus viajes con POST /api/admin/cargas/liberar.
+  suspender:     { estado_aprobacion: "suspendido", online: false },
+  bloquear:      { estado_aprobacion: "bloqueado", online: false },
   reactivar:     { estado_aprobacion: "aprobado" },
   // ── Estado documental (independiente del estado de cuenta) ────────────────
   doc_completa:  { estado_doc: "completa" },
@@ -47,7 +52,7 @@ export async function PATCH(
 
   // ── 1. Verificar caller ────────────────────────────────────────────────────
   // Igual que GET /api/admin/usuarios: sigue TILA_AUTH_MODE (legacy = el header de siempre; strict = solo sesión firmada).
-  const callerId = resolverUsuario(req).userId;
+  const callerId = resolverUsuario(req, CRITICA).userId;
   if (!callerId) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
   const { data: caller } = await supabaseAdmin
@@ -67,6 +72,7 @@ export async function PATCH(
   }
 
   const { accion } = body ?? {};
+  const motivo = typeof body?.motivo === "string" ? body.motivo.trim() : "";
   if (!accion || !ACCIONES_PERMITIDAS.includes(accion as Accion)) {
     return NextResponse.json(
       { error: `Acción inválida. Permitidas: ${ACCIONES_PERMITIDAS.join(", ")}` },
@@ -74,10 +80,14 @@ export async function PATCH(
     );
   }
 
+  if (accion === "bloquear" && (motivo.length < 3 || motivo.length > 300)) {
+    return NextResponse.json({ error: "El bloqueo inmediato exige un motivo (fraude, riesgo grave o disposición legal)." }, { status: 400 });
+  }
+
   // ── 3. Verificar que el usuario target exista ──────────────────────────────
   const { data: target } = await supabaseAdmin
     .from("usuarios")
-    .select("id, rol, eliminado")
+    .select("id, rol, eliminado, estado_aprobacion")
     .eq("id", targetId)
     .maybeSingle();
 
@@ -112,6 +122,22 @@ export async function PATCH(
     return NextResponse.json({ error: "Error al actualizar estado" }, { status: 500 });
   }
 
+  // Viajes que el chofer tiene EN CURSO: con "suspender" los termina; con "bloquear" el admin debe reasignarlos.
+  let viajesEnCurso: number[] = [];
+  if (target.rol === "chofer" && (accion === "suspender" || accion === "bloquear")) {
+    const { data: vs } = await supabaseAdmin.from("cargas").select("id").eq("chofer_id", targetId).in("estado", [...ESTADOS_EN_CURSO]);
+    viajesEnCurso = (vs ?? []).map((v: { id: number }) => v.id);
+  }
+
+  // Supervisión: todo cambio de estado de cuenta queda auditado (quién, a quién, antes/después, motivo). No borra nada.
+  if (!accion.startsWith("doc_")) {
+    await registrarAuditoria(supabaseAdmin, {
+      usuario_id: String(caller.id), rol: "admin", accion: `cuenta_${accion}`, recurso: `usuario:${targetId}`,
+      estado_cuenta: target.estado_aprobacion ?? null, fuente_sesion: resolverUsuario(req, CRITICA).fuente ?? null,
+      detalle: { rol_objetivo: target.rol, motivo: motivo || null, viajes_en_curso: viajesEnCurso },
+    });
+  }
+
   // Titular suspendido/rechazado/eliminado → sus empresas aprobadas quedan suspendidas hasta que un admin lo resuelva
   // (decisión de negocio 2026-10-10). No borra nada. Si falla (p. ej. módulo sin migrar), la suspensión de la cuenta vale
   // igual y autorizarEmpresa ya las trata como suspendidas.
@@ -119,5 +145,5 @@ export async function PATCH(
   if (!emp.ok) console.warn("[admin/usuarios/[id]/estado] no se pudieron marcar las empresas del titular:", targetId);
 
   console.log("[admin/usuarios/[id]/estado] ✅ accion:", accion, "| target:", targetId, "| empresas suspendidas:", emp.empresas.length);
-  return NextResponse.json({ ok: true, empresas_suspendidas: emp.empresas });
+  return NextResponse.json({ ok: true, empresas_suspendidas: emp.empresas, viajes_en_curso: viajesEnCurso });
 }

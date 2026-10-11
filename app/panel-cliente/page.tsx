@@ -14,6 +14,7 @@ import { registrarBackButtonInterceptor } from "../utils/backButtonInterceptor";
 import { labelVehiculo, VehiculoRow } from "../lib/vehiculos";
 import { leerVehiculosDeMisViajes, type VehiculoResumen } from "../lib/vehiculosCliente";
 import AvisoSesionVencida from "../components/AvisoSesionVencida";
+import { leerParadas } from "../lib/paradasCliente";
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 type ParadaMapa = {
@@ -566,7 +567,7 @@ export default function PanelClientePage() {
     if (ids.length === 0) { setCargando(false); return; }
 
     // Paradas
-    const { data: dp } = await supabase.from("paradas_viaje").select("*").in("carga_id", ids).order("orden", { ascending: true });
+    const dp = await leerParadas(usuario.id, ids);
     if (dp) {
       const agrup: Record<string, any[]> = {};
       dp.forEach(p => { const k = String(p.carga_id); if (!agrup[k]) agrup[k] = []; agrup[k].push(p); });
@@ -615,7 +616,6 @@ export default function PanelClientePage() {
     if (!usuario?.id) return;
     const canal = supabase.channel(`cliente-rt-${usuario.id}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "cargas", filter: `cliente_id=eq.${usuario.id}` }, () => cargarViajes())
-      .on("postgres_changes", { event: "*", schema: "public", table: "paradas_viaje" }, () => cargarViajes())
       .subscribe();
     const tick = setInterval(cargarViajes, 5000);
     return () => { supabase.removeChannel(canal); clearInterval(tick); };

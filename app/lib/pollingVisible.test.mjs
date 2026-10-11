@@ -260,12 +260,12 @@ test("admin: conserva la carga inicial (los 3 loaders, con setCargando) y la pas
   assert.match(efecto, /enCursoInicial: cargaInicial/);
 });
 
-test("admin: Realtime intacto (mismo canal, mismas 4 tablas y callbacks) y se cierra al desmontar", () => {
+// Cierre 2026-10-11: se quitaron las suscripciones a `usuarios` y `paradas_viaje` (no están publicadas en Realtime: nunca
+// emitían; las paradas se leen por /api/cargas/paradas). Quedan las de las 2 tablas publicadas (ver S7).
+test("admin: Realtime intacto (mismo canal, las 2 tablas publicadas y sus callbacks) y se cierra al desmontar", () => {
   assert.match(efecto, /supabase\.channel\("admin-realtime"\)/);
   const suscripciones = [...efecto.matchAll(/table: "(\w+)" \},\s*\(\) => (\w+)\(\)\)/g)].map((m) => [m[1], m[2]]);
-  assert.deepEqual(suscripciones, [
-    ["cargas", "cargarViajes"], ["usuarios", "cargarUsuarios"], ["paradas_viaje", "cargarViajes"], ["mensajes_viaje", "cargarResumenMensajes"],
-  ]);
+  assert.deepEqual(suscripciones, [["cargas", "cargarViajes"], ["mensajes_viaje", "cargarResumenMensajes"]]);
   assert.match(efecto, /\.subscribe\(\);/);
   const cleanup = efecto.slice(efecto.lastIndexOf("return () => {"));
   assert.match(cleanup, /supabase\.removeChannel\(channel\);/);
@@ -315,6 +315,6 @@ test("admin: polling 30 s / inactividad 10 min con pollingVisible; ya no hay set
 
 test("admin: las recargas explícitas tras acciones administrativas siguen igual", () => {
   assert.equal((admin.match(/await cargarUsuarios\(\);/g) ?? []).length, 5);
-  assert.equal((admin.match(/await cargarViajes\(\);/g) ?? []).length, 2);
+  assert.equal((admin.match(/await cargarViajes\(\);/g) ?? []).length, 3); // + liberar viaje (2026-10-11)
   assert.match(admin, /onRecargar=\{cargarViajes\}/);
 });

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
+import { leerParadas } from "../lib/paradasCliente";
 
 const LABELS = ["A", "B", "C", "D", "E", "F"];
 
@@ -73,8 +74,7 @@ export default function HistorialCliente() {
     if (data && data.length > 0) {
       const ids = data.map((c: any) => c.id);
 
-      const { data: dataParadas } = await supabase
-        .from("paradas_viaje").select("*").in("carga_id", ids).order("orden", { ascending: true });
+      const dataParadas = await leerParadas(usuario.id, ids);
       if (dataParadas) {
         const mapa: Record<string, any[]> = {};
         dataParadas.forEach((p: any) => {

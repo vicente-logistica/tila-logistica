@@ -17,6 +17,7 @@ import { pasoAlarmaCercanas } from "../lib/geo/detectarNuevasCercanas";
 import { clampearIndice } from "../lib/geo/clampearIndice";
 import { esCoordenadaValida } from "../lib/geo/haversine";
 import { actualizarEstadoChofer } from "../lib/estadoChoferCliente";
+import { leerParadas } from "../lib/paradasCliente";
 
 const LABELS = ["A", "B", "C", "D", "E", "F"];
 const SOPORTE_WHATSAPP = "5491158689383";
@@ -487,8 +488,7 @@ export default function PanelChoferPage() {
 
     if (cargasFiltradas.length > 0) {
       const ids = cargasFiltradas.map(c => c.id);
-      const { data: dataParadas } = await supabase
-        .from("paradas_viaje").select("*").in("carga_id", ids).order("orden", { ascending: true });
+      const dataParadas = await leerParadas(usuario.id, ids);
       if (dataParadas) {
         const agrupadas: Record<string, any[]> = {};
         dataParadas.forEach(p => {

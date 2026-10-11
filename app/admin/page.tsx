@@ -14,6 +14,8 @@ import { markChatMessagesAsKnown, notifyChatMessage } from "../utils/chatSound";
 import { iniciarPollingVisible } from "../lib/pollingVisible";
 import { leerDocumentacionChoferAdmin, leerEvidenciasAdmin } from "../lib/vehiculosCliente";
 import AvisoSesionVencida from "../components/AvisoSesionVencida";
+import { leerParadas } from "../lib/paradasCliente";
+import { ESTADOS_EN_CURSO } from "../lib/liberarViaje";
 
 const INTERVALO_POLLING_ADMIN_MS = 30 * 1000;
 const INACTIVIDAD_POLLING_ADMIN_MS = 10 * 60 * 1000;
@@ -268,6 +270,9 @@ const TarjetaUsuario = ({
             <button onClick={() => cambiarEstadoChofer("rechazado")} className="bg-red-700 text-white font-black py-2 rounded-xl text-xs">❌ Rechazar</button>
             <button onClick={() => cambiarEstadoChofer("suspendido")} className="bg-orange-600 text-white font-black py-2 rounded-xl text-xs">⛔ Suspender</button>
             <button onClick={() => cambiarEstadoChofer("pendiente")} className="bg-zinc-600 text-white font-black py-2 rounded-xl text-xs">🔄 Reactivar</button>
+            {usuario.estado_aprobacion !== "bloqueado" && (
+              <button onClick={() => cambiarEstadoChofer("bloqueado")} className="bg-red-800 text-white font-black py-2 rounded-xl text-xs col-span-2">🚫 Bloqueo inmediato (fraude / riesgo / legal)</button>
+            )}
           </>}
 
           {usuario.rol === "cliente" && (() => {
@@ -279,8 +284,11 @@ const TarjetaUsuario = ({
               {(est === "aprobado" || est === "activo") && (
                 <button onClick={() => onActualizar(usuario.id, "estado_aprobacion", "suspendido")} className="bg-orange-600 text-white font-black py-2 rounded-xl text-xs col-span-2">⛔ Suspender</button>
               )}
-              {est === "suspendido" && (
+              {(est === "suspendido" || est === "bloqueado") && (
                 <button onClick={() => onActualizar(usuario.id, "estado_aprobacion", "aprobado")} className="bg-green-700 text-white font-black py-2 rounded-xl text-xs col-span-2">🔄 Reactivar</button>
+              )}
+              {est !== "bloqueado" && (
+                <button onClick={() => onActualizar(usuario.id, "estado_aprobacion", "bloqueado")} className="bg-red-800 text-white font-black py-2 rounded-xl text-xs col-span-2">🚫 Bloqueo inmediato (fraude / riesgo / legal)</button>
               )}
             </>;
           })()}
@@ -538,10 +546,11 @@ const LABELS_EVENTO: Record<string, string> = {
   viaje_finalizado:     "🏆 Viaje finalizado",
 };
 
-const TarjetaViaje = ({ carga, paradas, choferInfo, onAbrirCliente, onAbrirChofer, onEliminarViaje, onActualizarEstado }: {
+const TarjetaViaje = ({ carga, paradas, choferInfo, onAbrirCliente, onAbrirChofer, onEliminarViaje, onLiberarViaje, onActualizarEstado }: {
   carga: any; paradas: any[]; choferInfo?: any;
   onAbrirCliente: (id: string) => void; onAbrirChofer: (id: string) => void;
   onEliminarViaje: (id: string) => void;
+  onLiberarViaje: (id: string, estado: string) => void;
   onActualizarEstado: (id: string, estado: string) => void;
 }) => {
   const [evidencias, setEvidencias]         = useState<any[]>([]);
@@ -650,6 +659,9 @@ const TarjetaViaje = ({ carga, paradas, choferInfo, onAbrirCliente, onAbrirChofe
     <div className="grid grid-cols-2 gap-2">
       <button onClick={() => onAbrirCliente(carga.id)} className="bg-yellow-400 text-black font-black py-3 rounded-2xl">Cliente</button>
       <button onClick={() => onAbrirChofer(carga.id)} className="bg-green-600 text-white font-black py-3 rounded-2xl">Chofer</button>
+      {carga.chofer_id && (ESTADOS_EN_CURSO as readonly string[]).includes(carga.estado) && (
+        <button onClick={() => onLiberarViaje(carga.id, carga.estado)} className="bg-orange-700 text-white font-black py-3 rounded-2xl col-span-2">Liberar viaje (reasignar a otro chofer)</button>
+      )}
       <button onClick={() => onEliminarViaje(carga.id)} className="bg-red-900 text-white font-black py-3 rounded-2xl col-span-2">Eliminar</button>
     </div>
     <div className="grid grid-cols-2 gap-2 mt-3">
@@ -1312,7 +1324,7 @@ export default function AdminPage() {
     if (cargasData.length > 0) {
       // Cargar paradas
       const ids = cargasData.map((c: any) => c.id);
-      const { data: dataParadas } = await supabase.from("paradas_viaje").select("*").in("carga_id", ids).order("orden", { ascending: true });
+      const dataParadas = await leerParadas(adminId, ids);
       if (!montadoRef.current) return;
       if (dataParadas) {
         const agrupadas: Record<string, any[]> = {};
@@ -1395,8 +1407,6 @@ export default function AdminPage() {
 
     const channel = supabase.channel("admin-realtime")
       .on("postgres_changes", { event: "*", schema: "public", table: "cargas" },        () => cargarViajes())
-      .on("postgres_changes", { event: "*", schema: "public", table: "usuarios" },       () => cargarUsuarios())
-      .on("postgres_changes", { event: "*", schema: "public", table: "paradas_viaje" }, () => cargarViajes())
       .on("postgres_changes", { event: "*", schema: "public", table: "mensajes_viaje" }, () => cargarResumenMensajes())
       .subscribe();
 
@@ -1454,6 +1464,7 @@ export default function AdminPage() {
       aprobado:   "aprobar",
       rechazado:  "rechazar",
       suspendido: "suspender",
+      bloqueado:  "bloquear",
       pendiente:  "reactivar",
       // documental
       doc_completa:  "doc_completa",
@@ -1461,14 +1472,27 @@ export default function AdminPage() {
       doc_vencida:   "doc_vencida",
     };
     if ((campo === "estado_aprobacion" || campo === "estado_doc") && accionPorValor[valor]) {
+      // Bloqueo operativo inmediato: corta también los viajes en curso; exige motivo y queda auditado.
+      let motivo: string | undefined;
+      if (valor === "bloqueado") {
+        const m = prompt("BLOQUEO INMEDIATO: la cuenta no podrá operar ni terminar viajes en curso.\nMotivo (fraude, riesgo grave o disposición legal):");
+        if (m === null) return;
+        motivo = m.trim();
+        if (motivo.length < 3) { alert("Indicá el motivo del bloqueo."); return; }
+      }
       try {
         const res = await fetch(`/api/admin/usuarios/${id}/estado`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json", "x-user-id": uid },
-          body: JSON.stringify({ accion: accionPorValor[valor] }),
+          body: JSON.stringify({ accion: accionPorValor[valor], ...(motivo ? { motivo } : {}) }),
         });
         const data = await res.json();
         if (!res.ok) { alert("Error: " + (data.error ?? "Error desconocido")); return; }
+        if (Array.isArray(data.viajes_en_curso) && data.viajes_en_curso.length) {
+          alert(valor === "bloqueado"
+            ? `Tenía ${data.viajes_en_curso.length} viaje(s) en curso (#${data.viajes_en_curso.join(", #")}). Reasignalos desde "Viajes" con "Liberar viaje".`
+            : `Tiene ${data.viajes_en_curso.length} viaje(s) en curso (#${data.viajes_en_curso.join(", #")}): puede terminarlos, pero no aceptar nuevos.`);
+        }
         if (Array.isArray(data.empresas_suspendidas) && data.empresas_suspendidas.length) alert(`Era titular: ${data.empresas_suspendidas.length} empresa(s) quedaron SUSPENDIDAS. Revisalas en "Empresas" para reactivarlas.`);
         await cargarUsuarios();
       } catch { alert("Error de conexión."); }
@@ -1571,6 +1595,31 @@ export default function AdminPage() {
       body:    JSON.stringify({ carga_id: String(id), nuevo_estado: estado }),
     });
     if (!res.ok) { alert("Error al actualizar el estado"); return; }
+    await cargarViajes();
+  };
+
+  // Liberar un viaje en curso para que lo tome otro chofer (p. ej. chofer bloqueado). No borra nada; queda auditado.
+  const liberarViaje = async (id: string, estado: string) => {
+    const motivo = prompt(`Liberar el viaje #${id} (${estado}) para reasignarlo.\nMotivo:`);
+    if (motivo === null) return;
+    if (motivo.trim().length < 3) { alert("Indicá el motivo."); return; }
+    const u = localStorage.getItem("usuario");
+    const adminObj = u ? JSON.parse(u) : null;
+    if (!adminObj?.id) { alert("Error: sesión no encontrada."); return; }
+    const pedir = (forzar: boolean) => fetch("/api/admin/cargas/liberar", {
+      method:  "POST",
+      headers: { "Content-Type": "application/json", "x-user-id": adminObj.id },
+      body:    JSON.stringify({ carga_id: Number(id), motivo: motivo.trim(), forzar }),
+    });
+    let res = await pedir(false);
+    let data = await res.json().catch(() => ({}));
+    if (res.status === 409 && data.requiere_forzar) {
+      if (!confirm(`${data.error}\n\n¿Confirmás liberar el viaje igualmente?`)) return;
+      res = await pedir(true);
+      data = await res.json().catch(() => ({}));
+    }
+    if (!res.ok) { alert("Error: " + (data.error ?? "No se pudo liberar el viaje")); return; }
+    alert(`Viaje #${id} liberado: vuelve a estar disponible para otros choferes.`);
     await cargarViajes();
   };
 
@@ -1998,7 +2047,7 @@ export default function AdminPage() {
           <h2 className="text-3xl font-black text-yellow-400 mb-4">Pendientes</h2>
           <div className="grid gap-4">
             {pendientes.length === 0 ? <p className="text-zinc-500">Sin pendientes.</p> :
-              pendientes.map((carga) => <TarjetaViaje key={carga.id} carga={carga} paradas={paradasPorCarga[String(carga.id)] || []} choferInfo={choferInfoPorCarga[String(carga.id)]} onAbrirCliente={abrirCliente} onAbrirChofer={abrirChofer} onEliminarViaje={eliminarViaje} onActualizarEstado={actualizarEstado} />)}
+              pendientes.map((carga) => <TarjetaViaje key={carga.id} carga={carga} paradas={paradasPorCarga[String(carga.id)] || []} choferInfo={choferInfoPorCarga[String(carga.id)]} onAbrirCliente={abrirCliente} onAbrirChofer={abrirChofer} onEliminarViaje={eliminarViaje} onLiberarViaje={liberarViaje} onActualizarEstado={actualizarEstado} />)}
           </div>
         </section>
       )}
@@ -2008,7 +2057,7 @@ export default function AdminPage() {
           <h2 className="text-3xl font-black text-green-400 mb-4">Activos</h2>
           <div className="grid gap-4">
             {activos.length === 0 ? <p className="text-zinc-500">Sin activos.</p> :
-              activos.map((carga) => <TarjetaViaje key={carga.id} carga={carga} paradas={paradasPorCarga[String(carga.id)] || []} choferInfo={choferInfoPorCarga[String(carga.id)]} onAbrirCliente={abrirCliente} onAbrirChofer={abrirChofer} onEliminarViaje={eliminarViaje} onActualizarEstado={actualizarEstado} />)}
+              activos.map((carga) => <TarjetaViaje key={carga.id} carga={carga} paradas={paradasPorCarga[String(carga.id)] || []} choferInfo={choferInfoPorCarga[String(carga.id)]} onAbrirCliente={abrirCliente} onAbrirChofer={abrirChofer} onEliminarViaje={eliminarViaje} onLiberarViaje={liberarViaje} onActualizarEstado={actualizarEstado} />)}
           </div>
         </section>
       )}
@@ -2018,7 +2067,7 @@ export default function AdminPage() {
           <h2 className="text-3xl font-black text-red-400 mb-4">Finalizados</h2>
           <div className="grid gap-4">
             {finalizados.length === 0 ? <p className="text-zinc-500">Sin finalizados.</p> :
-              finalizados.map((carga) => <TarjetaViaje key={carga.id} carga={carga} paradas={paradasPorCarga[String(carga.id)] || []} choferInfo={choferInfoPorCarga[String(carga.id)]} onAbrirCliente={abrirCliente} onAbrirChofer={abrirChofer} onEliminarViaje={eliminarViaje} onActualizarEstado={actualizarEstado} />)}
+              finalizados.map((carga) => <TarjetaViaje key={carga.id} carga={carga} paradas={paradasPorCarga[String(carga.id)] || []} choferInfo={choferInfoPorCarga[String(carga.id)]} onAbrirCliente={abrirCliente} onAbrirChofer={abrirChofer} onEliminarViaje={eliminarViaje} onLiberarViaje={liberarViaje} onActualizarEstado={actualizarEstado} />)}
           </div>
         </section>
       )}

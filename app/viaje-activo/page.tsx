@@ -17,6 +17,7 @@ import VueltaACasaPanel from "../components/VueltaACasaPanel";
 import { actualizarEstadoChofer } from "../lib/estadoChoferCliente";
 import { hablar, detenerVoz } from "../utils/vozNavegacion";
 import { diagLog } from "../utils/diagLoggerNav";
+import { leerParadas, completarParada } from "../lib/paradasCliente";
 
 const LS_VOZ_ACTIVA = "tila_voz_activa";
 
@@ -502,17 +503,6 @@ export default function ViajeActivoPage() {
             return soloEcoGps ? prev : nuevo;
           });
         })
-      .on("postgres_changes", { event: "*", schema: "public", table: "paradas_viaje", filter: `carga_id=eq.${viajeId}` },
-        () => {
-          supabase.from("paradas_viaje").select("*").eq("carga_id", Number(viajeId)).order("orden", { ascending: true })
-            .then(({ data }) => {
-              if (data?.length) {
-                setParadas(data);
-                const i = data.findIndex(p => p.estado !== "completada");
-                setParadaActivaIndex(i === -1 ? data.length : i);
-              }
-            });
-        })
       .subscribe();
     return () => { supabase.removeChannel(canal); };
   }, []);
@@ -798,7 +788,7 @@ export default function ViajeActivoPage() {
     }
     const { carga } = await res.json();
     setViaje(carga);
-    const { data: dp } = await supabase.from("paradas_viaje").select("*").eq("carga_id", Number(viajeId)).order("orden", { ascending: true });
+    const dp = await leerParadas(userId, [viajeId]);
     if (dp?.length) {
       setParadas(dp);
       const i = dp.findIndex(p => p.estado !== "completada");
@@ -818,10 +808,12 @@ export default function ViajeActivoPage() {
     const p = paradas[paradaActivaIndex];
     if (!p?.id) return;
     setConfirmandoParada(true);
-    const { error } = await supabase.from("paradas_viaje").update({ estado: "completada", completada_at: new Date().toISOString() }).eq("id", p.id);
-    if (error) { alert("Error: " + error.message); setConfirmandoParada(false); return; }
+    // Por la API (solo el chofer asignado, viaje en curso, hora del servidor): cierre S6 del UPDATE anon de paradas_viaje.
+    const u = localStorage.getItem("usuario");
+    const r = await completarParada(u ? JSON.parse(u).id : "", Number(p.id));
+    if (!r.ok) { alert("Error: " + r.error); setConfirmandoParada(false); return; }
     const nuevas = [...paradas];
-    nuevas[paradaActivaIndex] = { ...p, estado: "completada", completada_at: new Date().toISOString() };
+    nuevas[paradaActivaIndex] = { ...p, estado: "completada", completada_at: r.completada_at };
     setParadas(nuevas);
     const nuevoIndice = paradaActivaIndex + 1;
     setParadaActivaIndex(nuevoIndice);

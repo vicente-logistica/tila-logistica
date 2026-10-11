@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { resolverUsuario } from "../../../lib/auth/sesion";
+import { resolverUsuario, CRITICA } from "../../../lib/auth/sesion";
 import { motivoBloqueoCuenta } from "../../../lib/estadoCuenta";
 
 export const runtime = "nodejs";
@@ -26,7 +26,7 @@ const TRANSICIONES_VALIDAS: Record<string, string> = {
 
 export async function PATCH(req: Request) {
   // ── 1. Leer x-user-id ────────────────────────────────────────────────────
-  const userId = resolverUsuario(req).userId;
+  const userId = resolverUsuario(req, CRITICA).userId;
   if (!userId) {
     return NextResponse.json({ error: "No autorizado: falta x-user-id" }, { status: 401 });
   }

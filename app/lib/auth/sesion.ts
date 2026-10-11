@@ -12,6 +12,10 @@
  *                      Registra qué requests todavía dependen solo del header (métrica de migración).
  *   strict           → solo sesión firmada (cookie o Bearer). x-user-id se ignora.
  *
+ * Rutas CRÍTICAS (administración, pagos, billetera y cambios de estado de viajes; resolverUsuario(req, CRITICA)): usan
+ * TILA_AUTH_MODE_CRITICAS si es MÁS estricto que TILA_AUTH_MODE (nunca menos). Permite cerrar primero lo más sensible
+ * (E5b: dual + críticas en strict) antes de pasar todo a strict (E6). Sin definir → igual que TILA_AUTH_MODE.
+ *
  * Secreto: TILA_SESSION_SECRET (>= 32 caracteres). Sin secreto no se puede emitir ni verificar sesión.
  *
  * No importar desde componentes cliente: usa node:crypto (el build de cliente fallaría, a propósito).
@@ -50,6 +54,16 @@ const SECRETO_MIN = 32;
 export function modoAuth(env: EntornoAuth = process.env): ModoAuth {
   const v = (env.TILA_AUTH_MODE ?? "").trim().toLowerCase();
   return v === "dual" || v === "strict" ? v : "legacy";
+}
+
+const RIGOR: Record<ModoAuth, number> = { legacy: 0, dual: 1, strict: 2 };
+
+/** Modo de las rutas críticas: el más estricto entre TILA_AUTH_MODE y TILA_AUTH_MODE_CRITICAS. */
+export function modoAuthCritico(env: EntornoAuth = process.env): ModoAuth {
+  const general = modoAuth(env);
+  const v = (env.TILA_AUTH_MODE_CRITICAS ?? "").trim().toLowerCase();
+  const critico: ModoAuth = v === "dual" || v === "strict" ? v : "legacy";
+  return RIGOR[critico] > RIGOR[general] ? critico : general;
 }
 
 function secretoValido(env: EntornoAuth): string | null {
@@ -222,7 +236,12 @@ export interface OpcionesResolver {
   ahora?: number;
   /** Rutas que aceptan sesiones de alcance "registro" (p. ej. subir documentación tras el alta). */
   permitirAlcanceRegistro?: boolean;
+  /** Ruta crítica: usa modoAuthCritico (ver arriba). */
+  critica?: boolean;
 }
+
+/** Opciones de las rutas críticas (administración, pagos, billetera, cambios de estado de viajes). */
+export const CRITICA: OpcionesResolver = Object.freeze({ critica: true });
 
 /**
  * Identifica al usuario de una request.
@@ -230,7 +249,7 @@ export interface OpcionesResolver {
  */
 export function resolverUsuario(req: Request, op: OpcionesResolver = {}): ResultadoAuth {
   const env = op.env ?? process.env;
-  const modo = modoAuth(env);
+  const modo = op.critica ? modoAuthCritico(env) : modoAuth(env);
   const header = req.headers.get("x-user-id") || null;
 
   if (modo === "legacy") {

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { resolverUsuario } from "../../../../lib/auth/sesion";
+import { resolverUsuario, CRITICA } from "../../../../lib/auth/sesion";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,7 +15,7 @@ const supabaseAdmin = createClient(_url, _roleKey);
 
 export async function PATCH(req: Request) {
   // ── 1. Leer x-user-id ────────────────────────────────────────────────────
-  const userId = resolverUsuario(req).userId;
+  const userId = resolverUsuario(req, CRITICA).userId;
   if (!userId) {
     return NextResponse.json({ error: "No autorizado: falta x-user-id" }, { status: 401 });
   }

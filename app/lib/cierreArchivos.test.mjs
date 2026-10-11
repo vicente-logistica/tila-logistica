@@ -222,10 +222,11 @@ test("cliente suspendido: no inicia sesión ni cotiza, paga, publica ni republic
   for (const p of ["app/api/tarifas/cotizar/route.ts", "app/api/mercadopago/crear-preferencia/route.ts"]) {
     const src = leer(p);
     assert.match(src, /select\("id, rol, eliminado, estado_aprobacion"\)/, p);
-    assert.match(src, /usuario\.eliminado \|\| usuario\.estado_aprobacion === "suspendido"/, p);
+    // regla central (estadoCuenta.ts): suspendido, bloqueado o eliminado no opera (cierre 2026-10-11)
+    assert.match(src, /motivoBloqueoCuenta\(usuario, "nueva"\)/, p);
   }
-  assert.match(leer("app/lib/publicarCargaServidor.ts"), /usuario\.estado_aprobacion === "suspendido"/);
-  assert.match(leer("app/api/cargas/republicar/route.ts"), /usuario\.estado_aprobacion === "suspendido"/);
+  assert.match(leer("app/lib/publicarCargaServidor.ts"), /motivoBloqueoCuenta\(usuario, "nueva"\)/);
+  assert.match(leer("app/api/cargas/republicar/route.ts"), /motivoBloqueoCuenta\(usuario, "nueva"\)/);
 });
 
 test("titular suspendido: sus empresas APROBADAS pasan a suspendida (no las pendientes ni ajenas); nada se borra", async () => {

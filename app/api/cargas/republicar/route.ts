@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { resolverUsuario } from "../../../lib/auth/sesion";
+import { resolverUsuario, CRITICA } from "../../../lib/auth/sesion";
+import { motivoBloqueoCuenta } from "../../../lib/estadoCuenta";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,7 +15,7 @@ if (!_roleKey) throw new Error("Falta SUPABASE_SERVICE_ROLE_KEY en variables de 
 const supabaseAdmin = createClient(_url, _roleKey);
 
 export async function POST(req: Request) {
-  const userId = resolverUsuario(req).userId;
+  const userId = resolverUsuario(req, CRITICA).userId;
   if (!userId) return NextResponse.json({ error: "No autorizado: falta x-user-id" }, { status: 401 });
 
   const { data: usuario, error: userError } = await supabaseAdmin
@@ -25,8 +26,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Esta cuenta ha sido eliminada." }, { status: 403 });
   if (usuario.rol !== "cliente")
     return NextResponse.json({ error: "Prohibido: solo clientes pueden republicar" }, { status: 403 });
-  if (usuario.estado_aprobacion === "suspendido")
-    return NextResponse.json({ error: "Tu cuenta está suspendida. Contactá al administrador para reactivarla." }, { status: 403 });
+  { const bloqueo = motivoBloqueoCuenta(usuario, "nueva"); if (bloqueo) return NextResponse.json({ error: bloqueo }, { status: 403 }); }
 
   let carga_id: unknown;
   try { ({ carga_id } = await req.json()); } catch {

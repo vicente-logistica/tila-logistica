@@ -1,0 +1,163 @@
+# Plan de implementación: fase 0, autenticación E4–E6 y migraciones S1–S7
+
+> **Estado (2026-10-11):** todo preparado **solo en local** (`feat/empresas-fase1` + `fix/fase0-contencion`). No se ejecutó
+> SQL ni se tocó Supabase, Vercel, staging ni producción. Cada paso de este documento **requiere autorización explícita**.
+> Complementa `03-FASE0-CONTENCION.md` (rama de fase 0), `05-CIERRE-VEHICULOS-DOCUMENTACION.md` y `06-REVISION-FINAL-PRE-FASE5.md`.
+
+## 1. Inventario de lo que se despliega
+
+| Id | Qué cierra | Dónde | Rollback |
+|---|---|---|---|
+| C1 | `/api/admin/reset-password` | Firewall de Vercel (**ya aplicada** en producción) | desactivar la regla |
+| C2 | UPDATE anon de `usuarios` (incluido `rol`) | `20260929_restringir_update_anon_usuarios.sql` | `rollbacks/20260929_…` (rama fase 0) |
+| C3 | anon ve filas de admins | `20261009_ocultar_admins_lectura_anon.sql` (rama fase 0) | sí |
+| C4 | anon lee columnas sensibles de `usuarios` (queda en 12 columnas) | `20261009_usuarios_columnas_lectura_anon.sql` (rama fase 0) | sí |
+| C5A | INSERT anon en `usuarios` | `20261009_quitar_insert_anon_usuarios.sql` (rama fase 0) | sí |
+| C5B | INSERT anon en evidencias y paradas | `20261009_quitar_insert_anon_evidencias_paradas.sql` (rama fase 0) | sí |
+| S1 | lectura anon de `vehiculos` | `20261010_cerrar_lectura_anon_vehiculos.sql` | sí |
+| S2 | lectura anon de `documentacion_chofer` | `20261010_cerrar_lectura_anon_documentacion_chofer.sql` | sí |
+| S3 | buckets públicos de documentos y vehículos | `20261010_buckets_privados_choferes_vehiculos.sql` | sí |
+| S4 | lectura y alta anon de `viaje_evidencias` | `20261011_cerrar_acceso_anon_viaje_evidencias.sql` | sí (solo la lectura) |
+| S5 | (nueva) tabla `auditoria_operaciones`, solo service_role | `20261011_auditoria_operaciones.sql` | sí (solo si está vacía) |
+| S6 | lectura, alta y modificación anon de `paradas_viaje` | `20261012_cerrar_acceso_anon_paradas_viaje.sql` | sí (lectura + actualización) |
+| S7 | `cargas` y `mensajes_viaje` en la publicación de Realtime | `20261012_quitar_tablas_realtime_publico.sql` | sí |
+| R1 | Broadcast/Presence públicos de Realtime | Panel de Supabase → Realtime → Settings: desactivar *Allow public access* | volver a activarlo |
+| E4 | emisión de sesión firmada | Vercel: `TILA_SESSION_SECRET` (≥ 32 caracteres, distinto por entorno) | quitar la variable |
+| E5 | medición de dependencia del header | Vercel: `TILA_AUTH_MODE=dual` | `legacy` |
+| E5b | rutas críticas solo con sesión firmada | Vercel: `TILA_AUTH_MODE_CRITICAS=strict` | quitar la variable |
+| E6 | todas las rutas solo con sesión firmada | Vercel: `TILA_AUTH_MODE=strict` | `dual` |
+| F1 | límite de intentos en rutas públicas | Firewall de Vercel (por diseñar) | desactivar |
+
+**Rutas críticas (E5b):** las 9 de `/api/admin/*` que usan el resolver (incluida `admin/cargas/liberar`), pagos
+(`mercadopago/crear-preferencia`), billetera (`chofer/billetera`, `chofer/billetera/acreditar`) y cambios de estado de viajes
+(`cargas/aceptar`, `estado`, `cancelar-chofer`, `cancelar-cliente`, `publicar`, `republicar`, `evidencia`,
+`paradas/completar`). `TILA_AUTH_MODE_CRITICAS` solo puede **endurecer** (nunca afloja lo que diga `TILA_AUTH_MODE`).
+
+## 2. Reglas que no se negocian
+
+1. **Staging primero, siempre.** Nada llega a producción sin haber pasado su verificación en staging.
+2. **Código antes que base.** El código de `feat/empresas-fase1` debe estar desplegado (y las pestañas viejas recargadas)
+   antes de S1–S7: las versiones viejas leen esas tablas con la anon.
+3. **Una migración por vez**, cada una con su `NOTICE … OK`, su verificación y su ventana de observación.
+4. **Orden de base:** C2 → C3 → C4 → C5A → C5B → S1 → S2 → S3 → S4 → S5 → S6 → S7. C5B verifica que existan las
+   policies que S4 y S6 eliminan: si S4/S6 fueran antes, C5B aborta sin tocar nada (y no hace falta).
+5. **Rollback en orden inverso.** Volver el código a una versión anterior (Instant Rollback de Vercel) **exige** revertir
+   antes las migraciones S que esa versión necesitaba abiertas (ver §6).
+6. **Nunca borrar datos.** Ninguna migración borra filas; el rollback de S5 se niega si la auditoría tiene filas.
+
+## 3. Etapa 0 — Integración local (requiere autorización: merge local)
+
+1. Merge local de `fix/fase0-contencion` en `feat/empresas-fase1` (verificado: **sin conflictos de texto**).
+2. **Actualizar el inventario de consultas anon** (`scripts/staging/smoke/consultas-anon-frontend.mjs`, 24 consultas): ya no
+   existen en el navegador las de `vehiculos`, `documentacion_chofer`, `viaje_evidencias` ni `paradas_viaje` (incluida R24,
+   el UPDATE de paradas). El test estático de fase 0 compara el inventario con el código y va a pedir ese ajuste.
+3. Ajustar la regresión anon (`regresion-anon.mjs`) para que esas tablas pasen de "R: sigue funcionando" a "X: cerrado" a
+   medida que se aplican S1–S7 (`--aplicadas=…`).
+4. `npm test`, `tsc`, lint y la suite de `scripts/staging` en verde. Commit local.
+
+## 4. Etapa 1 — Staging
+
+**Preparación (requiere autorización: Vercel staging)**
+- [ ] `TILA_SESSION_SECRET` (E4) en el entorno de staging; `TILA_AUTH_MODE` y `TILA_AUTH_MODE_CRITICAS` sin definir.
+- [ ] Deploy de la rama integrada a staging. Seed ficticio (choferes A/B aprobados, chofer suspendido, chofer bloqueado,
+      cliente C, cliente suspendido, admin, empresa con titular).
+- [ ] Recorrida completa de §8 en modo `legacy` (línea de base).
+
+**Base de staging (requiere autorización: SQL en staging), una por vez:**
+
+| Paso | Antes | Aplicar | Verificar | Si falla |
+|---|---|---|---|---|
+| C2–C5 | `VERIFICAR-ESTADO-PREVIO.sql` | cada migración | `VERIFICAR-ESTADO-POSTERIOR.sql` + regresión R/X | su rollback |
+| S1, S2 | — | migración | anon: `select` vacío/denegado; panel chofer y cliente ven vehículos/documentos | rollback |
+| S3 | — | migración | URL `…/object/public/…` → 400; subida anónima denegada; documentos firmados abren | rollback |
+| S4 | C5B aplicada | migración | anon no lee ni crea evidencias; admin ve evidencias con foto | rollback |
+| S5 | — | migración | acción de cliente suspendido → fila en `auditoria_operaciones` | rollback (si vacía) |
+| S6 | C5B aplicada | migración | anon no lee ni modifica paradas; paneles muestran paradas; chofer completa una parada | rollback |
+| S7 | — | migración | chat, paneles y alarma de cargas siguen actualizando (polling); anon no recibe eventos | rollback |
+| R1 | S7 | panel de Supabase | un cliente anon no puede unirse a un canal Broadcast | reactivar |
+
+Tras **cada** paso: repetir los flujos de §8 que tocan esa tabla y revisar los logs de Supabase (sin errores de
+service_role ni de Storage `sign`). Ensayo de **rollback y reaplicación** de cada migración en staging.
+
+**Autenticación en staging (requiere autorización: variables de Vercel staging):**
+1. **E5** `TILA_AUTH_MODE=dual` — 48 h mínimo. Medir `[auth-migracion]` en los logs: requests que todavía llegan solo con
+   header (`sesion=ausente`) o con sesión de **otra** cuenta (`sesion=DISTINTA`, siempre investigar).
+2. **E5b** `TILA_AUTH_MODE_CRITICAS=strict` — `curl` con solo `x-user-id` a una ruta crítica → 401; el resto sigue igual.
+3. **E6** `TILA_AUTH_MODE=strict` — §8 completo; `curl` con solo `x-user-id` → 401 en todas las rutas con identidad.
+
+## 5. Etapa 2 — Producción
+
+Mismo orden que staging, con más espera entre pasos. **Cada línea es una autorización separada.**
+
+1. Deploy del código integrado con `TILA_SESSION_SECRET` (E4), modo `legacy`. Observar 24–48 h (cookies emitidas en cada
+   login; ningún error nuevo).
+2. Fase 0: C2 → C3 → C4 → C5A → C5B, con verificación previa/posterior y 24 h entre C4 y la siguiente.
+3. S1 → S7 (y R1), uno por día hábil, en horario de baja actividad, con alguien mirando el panel admin y los logs.
+4. E5 (`dual`) — medir al menos 7 días: la app guarda la sesión en `localStorage` por tiempo indefinido, así que habrá
+   usuarios (sobre todo choferes en Android) que no inician sesión desde antes de E4 y no tienen cookie.
+5. E5b (`TILA_AUTH_MODE_CRITICAS=strict`) cuando `[auth-migracion] sesion=ausente` en rutas críticas sea ~0. Quien no tenga
+   cookie ve "volvé a iniciar sesión" al pagar, cobrar o cambiar el estado de un viaje.
+6. E6 (`strict`) cuando la métrica sea ~0 en todas las rutas.
+7. F1: límites de intentos en el Firewall (login, altas, `distancia`, invitaciones).
+
+## 6. Matriz de reversión
+
+| Si hay que revertir… | Hacer | Orden |
+|---|---|---|
+| E6 / E5b / E5 | volver la variable al valor anterior y redeploy | inmediato, sin tocar la base |
+| una migración S o C | su rollback (deja exactamente el estado previo, nunca más permisos) | inverso al de aplicación |
+| el **código** a una versión anterior a este trabajo | primero rollbacks **S7 → S1** que esa versión necesita abiertos (vehículos, documentos, buckets, evidencias, paradas); recién después el Instant Rollback | base primero, código después |
+| el código a una versión de este mismo trabajo | Instant Rollback directo | — |
+
+S5 no bloquea ningún rollback de código (si la tabla no existe, la auditoría queda en logs `[auditoria]`).
+
+## 7. Pruebas locales que respaldan cada paso
+
+| Archivo | Cubre |
+|---|---|
+| `supabase/tests/fase0Contencion.test.mjs` (rama fase 0) | C2–C5: estructura, guardas, rollbacks exactos, inventario |
+| `app/lib/seguridadVehiculos.test.mjs`, `cierreArchivos.test.mjs` | S1–S3, vehículos y documentos por el servidor |
+| `app/lib/revisionFinal.test.mjs` | identidad de todas las rutas, cuentas suspendidas, S4, S5 |
+| `app/lib/cierreParadasRealtime.test.mjs` | bloqueo inmediato, liberar viajes, chat de suspendidos, paradas por el servidor, S6, S7, rutas críticas (E5b) |
+| `scripts/staging/**` | herramientas de staging (guardas anti-producción, regresión anon) |
+
+Mutaciones: 16/16 (revisión final) y 31/32 (este cierre; la restante es una mutación equivalente que no cambia el resultado).
+
+## 8. Verificaciones funcionales (staging; en producción, una selección por paso)
+
+**Web**
+- [ ] Login de cada rol → cookie `tila_sesion` HttpOnly/Secure/SameSite=Lax.
+- [ ] Cliente: cotizar, publicar con paradas intermedias, pagar (sandbox), ver chofer, vehículo y **paradas**, historial con
+      paradas, cancelar.
+- [ ] Chofer: cargas disponibles **con sus paradas**, aceptar, avanzar estados, GPS, **completar cada parada** (hora del
+      servidor), evidencias con foto, finalizar, cobrar.
+- [ ] Admin: viajes con paradas, evidencias, documentos, aprobar, suspender, **bloqueo inmediato** (pide motivo, avisa viajes
+      en curso), **liberar viaje** antes y después del retiro (pide confirmación), reactivar.
+- [ ] Chofer suspendido con sesión abierta: no se pone en línea ni acepta; termina su viaje (estados, GPS, paradas,
+      evidencias, cobro); escribe en el chat de ese viaje; no escribe en el chat de un viaje no iniciado.
+- [ ] Chofer bloqueado con sesión abierta: no puede avanzar el viaje, ni GPS, ni paradas, ni chat; no inicia sesión. El viaje
+      liberado aparece como disponible para otro chofer y conserva evidencias, paradas, chat y pago.
+- [ ] Cliente suspendido: no inicia sesión nueva; con sesión firmada ve historial y cancela (auditado); no cotiza/publica/paga;
+      escribe solo en chats de viajes en curso.
+- [ ] Filas de `auditoria_operaciones`: `cuenta_suspender`, `cuenta_bloquear` (con motivo), `liberar_viaje`, `chat_mensaje`,
+      `cancelar_carga`, `ver_historial`.
+- [ ] Titular suspendido o bloqueado: su empresa aprobada queda suspendida.
+- [ ] Sin cookie / cookie de otra cuenta: aviso de sesión, ningún dato ajeno. En E5b/E6, `curl` con solo `x-user-id` → 401.
+- [ ] Tras S7: el chat sigue llegando (≤ 4 s), el panel del cliente (≤ 5 s), la alarma de cargas nuevas del chofer (≤ 10 s).
+
+**Android (APK apuntando a staging)**
+- [ ] La sesión persiste al cerrar y reabrir la app (cookie del WebView).
+- [ ] Viaje completo con GPS en segundo plano, **completar paradas**, evidencias con la cámara, cobro.
+- [ ] Documento firmado se abre; sesión vencida → aviso → /login sin cerrar la app.
+- [ ] Chofer sin cookie (sesión iniciada antes de E4) en E5b: al cobrar o cambiar estado ve "volvé a iniciar sesión" y, tras
+      reingresar, completa la operación.
+- [ ] Notificaciones de chat (polling) con la app en primer plano.
+
+## 9. Qué queda listo y qué necesita autorización
+
+**Listo en local (sin ejecutar):** código de todo lo anterior; migraciones y rollbacks C2–C5 (rama fase 0) y S1–S7; tests;
+este plan.
+
+**Necesita tu autorización, cada uno por separado:** merge local de la rama de fase 0 y su commit (Etapa 0); variables y
+deploy en Vercel staging; cada SQL en staging; cambio de Realtime en el panel de staging; luego, cada paso de producción;
+reglas F1 del Firewall; push/merge a `main`.

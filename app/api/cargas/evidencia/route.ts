@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { esReferenciaEvidencia } from "../../../lib/archivosPrivados";
 import { baseStorage } from "../../../lib/almacenSupabase";
-import { resolverUsuario } from "../../../lib/auth/sesion";
+import { resolverUsuario, CRITICA } from "../../../lib/auth/sesion";
 import { motivoBloqueoCuenta } from "../../../lib/estadoCuenta";
 
 export const runtime = "nodejs";
@@ -36,7 +36,7 @@ const ESTADOS_OPERATIVOS = [
 
 export async function POST(req: Request) {
   // ── 1. Verificar caller ────────────────────────────────────────────────────
-  const userId = resolverUsuario(req).userId;
+  const userId = resolverUsuario(req, CRITICA).userId;
   if (!userId) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
   const { data: usuario } = await supabaseAdmin

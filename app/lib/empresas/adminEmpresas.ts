@@ -141,7 +141,7 @@ export async function procesarValidarDocumentoAdmin(db: ClienteDb, adminId: stri
 }
 
 /** Acciones de cuenta (PATCH /api/admin/usuarios/[id]/estado) que dejan al titular sin acceso. */
-export const ACCIONES_CUENTA_QUE_SUSPENDEN = ["suspender", "rechazar", "eliminar"];
+export const ACCIONES_CUENTA_QUE_SUSPENDEN = ["suspender", "bloquear", "rechazar", "eliminar"];
 
 /**
  * Decisión de negocio (2026-10-10): si TILA suspende (o rechaza / elimina) la cuenta del TITULAR, sus empresas APROBADAS

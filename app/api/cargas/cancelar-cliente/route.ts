@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { resolverUsuario } from "../../../lib/auth/sesion";
+import { resolverUsuario, CRITICA } from "../../../lib/auth/sesion";
 import { requerirSesion } from "../../../lib/auth/requerirSesion";
 import { motivoBloqueoCuenta, cuentaSuspendida } from "../../../lib/estadoCuenta";
 import { registrarAuditoria } from "../../../lib/auditoria";
@@ -19,7 +19,7 @@ const supabaseAdmin = createClient(_url, _roleKey);
 const ESTADOS_CANCELABLES = ["pendiente", "Chofer asignado", "En camino"];
 
 export async function POST(req: Request) {
-  const userId = resolverUsuario(req).userId;
+  const userId = resolverUsuario(req, CRITICA).userId;
   if (!userId) return NextResponse.json({ error: "No autorizado: falta x-user-id" }, { status: 401 });
 
   const { data: usuario, error: userError } = await supabaseAdmin

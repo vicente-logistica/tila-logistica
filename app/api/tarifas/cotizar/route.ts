@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { resolverUsuario } from "../../../lib/auth/sesion";
 import { leerConfiguracionComisiones } from "../../../lib/configuracionComisiones";
 import { cotizarCarga, camposEconomicosCarga, TIPOS_VEHICULO_VALIDOS } from "../../../lib/cotizacion";
+import { motivoBloqueoCuenta } from "../../../lib/estadoCuenta";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,10 +30,8 @@ export async function POST(req: Request) {
     .from("usuarios").select("id, rol, eliminado, estado_aprobacion").eq("id", userId).single();
   if (userError || !usuario) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   if (usuario.rol !== "cliente") return NextResponse.json({ error: "Prohibido" }, { status: 403 });
-  // Cliente suspendido o eliminado: no opera (decisión de negocio 2026-10-10).
-  if (usuario.eliminado || usuario.estado_aprobacion === "suspendido") {
-    return NextResponse.json({ error: "Tu cuenta está suspendida. Contactá al administrador para reactivarla." }, { status: 403 });
-  }
+  // Cliente suspendido, bloqueado o eliminado: no opera (decisión de negocio 2026-10-10).
+  { const bloqueo = motivoBloqueoCuenta(usuario, "nueva"); if (bloqueo) return NextResponse.json({ error: bloqueo }, { status: 403 }); }
 
   let body: any;
   try { body = await req.json(); } catch { return NextResponse.json({ error: "Body JSON inválido" }, { status: 400 }); }

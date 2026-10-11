@@ -250,9 +250,9 @@ test("admin: la cuenta `empresa` se filtra, se distingue y se suspende/reactiva 
   assert.match(bloque, /onActualizar\(usuario\.id, "estado_aprobacion", "aprobado"\)/);
   // la acción de estado no restringe por rol y suspende con estado_aprobacion
   const estado = leer("app/api/admin/usuarios/[id]/estado/route.ts");
-  assert.match(estado, /suspender:\s+\{ estado_aprobacion: "suspendido" \}/);
+  assert.match(estado, /suspender:\s+\{ estado_aprobacion: "suspendido", online: false \}/);
   assert.match(estado, /reactivar:\s+\{ estado_aprobacion: "aprobado" \}/);
-  assert.match(estado, /resolverUsuario\(req\)\.userId/);
+  assert.match(estado, /resolverUsuario\(req, CRITICA\)\.userId/);
   assert.doesNotMatch(estado, /req\.headers\.get\("x-user-id"\)/);
   // la lista de admin trae todos los roles (no filtra cliente/chofer)
   assert.doesNotMatch(leer("app/api/admin/usuarios/route.ts"), /\.(eq|in)\(\s*"rol"/);
