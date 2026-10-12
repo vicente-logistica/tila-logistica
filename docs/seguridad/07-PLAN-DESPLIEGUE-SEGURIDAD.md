@@ -16,7 +16,7 @@
 | Id | Qué cierra | Dónde | Rollback |
 |---|---|---|---|
 | C1 | `/api/admin/reset-password` | Firewall de Vercel (**ya aplicada** en producción) | desactivar la regla |
-| C2 | UPDATE anon de `usuarios` (incluido `rol`) | `20260929_restringir_update_anon_usuarios.sql` | `rollbacks/20260929_…` (rama fase 0) |
+| C2 | UPDATE anon de `usuarios` (incluido `rol`) | `20260929_restringir_update_anon_usuarios.sql`. **Ya aplicada en producción** (comparación del 2026-10-11); falta en staging | `rollbacks/20260929_…` |
 | C3 | anon ve filas de admins | `20261009_ocultar_admins_lectura_anon.sql` (rama fase 0) | sí |
 | C4 | anon lee columnas sensibles de `usuarios` (queda en 12 columnas) | `20261009_usuarios_columnas_lectura_anon.sql` (rama fase 0) | sí |
 | C5A | INSERT anon en `usuarios` | `20261009_quitar_insert_anon_usuarios.sql` (rama fase 0) | sí |
@@ -52,6 +52,7 @@ rutas (detalle en `08-AUDITORIA-PRE-MERGE-FASE0.md`). Requiere que `cargas.estad
    antes de S1–S7: las versiones viejas leen esas tablas con la anon.
 3. **Una migración por vez**, cada una con su `NOTICE … OK`, su verificación y su ventana de observación.
 4. **Orden de base (definitivo, 2026-10-11):** S5 → C2 → C3 → C4 → C5A → C5B → S1 → S2 → S3 → S4 → S6 → S7 → R1.
+   C2 ya está en producción: en staging va **primero**, como paridad (Paso 1.2); en producción el orden arranca en S5 → C3.
    - S5 primero: es aditiva (tabla nueva solo para service_role), no depende de nada y deja auditados desde el primer día
      los bloqueos, incidencias, reasignaciones y borrados (sin ella van a los logs `[auditoria]`).
    - C2 exige el código de `/api/chofer/estado` desplegado (ya está en `main` y en esta rama).
@@ -73,25 +74,44 @@ rutas (detalle en `08-AUDITORIA-PRE-MERGE-FASE0.md`). Requiere que `cargas.estad
 
 ## 4. Etapa 1 — Staging
 
-**Paso 1: paridad de esquema y línea de base (staging, sin migraciones de seguridad).**
+**Paso 1: paridad de esquema y línea de base (staging).**
 
-Por qué va primero: el esquema de `tila-staging` es la foto de producción del 2026-09-19 y **no tiene** las migraciones de
-`main` posteriores (comisiones/radio/vuelta a casa en `configuracion_plataforma`, columnas geo de `cargas`, purga con
-`pg_cron`, documentos legales). `publicarCargaServidor.ts` inserta `origen_lat`… sin respaldo: sin paridad, publicar falla
-en staging y la línea de base no sirve. Staging debe quedar **igual a producción hoy**, ni más ni menos.
+**Resultado de 1.1 (2026-10-11).** Archivos: `ESQUEMA-PRODUCCION-2026-10-11.json` y `ESQUEMA-STAGING-2026-10-11.json`, en el
+Escritorio y fuera del repo. Producción se identifica por sus 4 tablas `backup_*`. En el alcance comparado (13 tablas, 201
+columnas, 41 constraints, 32 índices, policies, grants, Realtime, buckets y extensiones):
+- Staging **ya tiene** todas las migraciones de `main` entre `20260725` y `20261002`: geo de `cargas`,
+  `configuracion_plataforma` (comisiones, radio, vuelta a casa), documentos legales, función de purga y `pg_cron`.
+- Única diferencia: **C2 está aplicada en producción y no en staging** (policy `anon_update_usuarios_permisivo` y
+  UPDATE/DELETE/TRUNCATE de anon y authenticated sobre `usuarios`).
+- `cargas.estado` no tiene CHECK ni triggers en ninguno de los dos entornos (sirve para `Incidencia`). Los únicos CHECK
+  de `cargas` son de coordenadas.
+- No visible por ser solo estructura: el job de `pg_cron`, las filas de `documentos_legales` y la fila de
+  `configuracion_plataforma`.
 
 | # | Acción | Quién / dónde | Escribe | Si falla o hay que revertir |
 |---|---|---|---|---|
-| 1.1 | Correr `docs/staging/LEER-ESQUEMA-PRODUCCION.sql` en el SQL Editor de **producción** y de **staging**; guardar cada `esquema_json` en el Escritorio (fuera del repo). `node scripts/staging/comparar-esquema-staging.mjs --prod <prod.json> --staging <staging.json>` | Usuario (SQL) + local | No (un solo SELECT de catálogos) | — |
-| 1.2 | Aplicar en staging, **en orden de fecha y solo las que 1.1 muestre presentes en producción**, las migraciones de `main` faltantes (candidatas: `20260725`, `20260922`×2, `20260928`, `20260929_radio…`, `20260930`, `20261001`, `20261002`). Pegar cada una entre `BEGIN;` y `COMMIT;` (no traen transacción propia). **No** aplicar `20260929_restringir…` (es C2) ni ninguna `20261009+` | SQL Editor de staging | Sí (solo esquema, aditivo) | Error → el `BEGIN` la deshace entera. Revertir la paridad = `docs/staging/sql/rollback-staging.sql` + 01–09 (staging solo tiene datos ficticios) |
-| 1.3 | Repetir 1.1 sobre staging → **sin diferencias** con producción. Revisa además `cargas.estado` sin CHECK ni trigger (necesario para `Incidencia`) | Usuario + local | No | Volver a 1.2 |
+| 1.1 | ✅ `LEER-ESQUEMA-PRODUCCION.sql` en producción y staging + `comparar-esquema-staging.mjs` | Usuario (SQL) + local | No | — |
+| 1.2 | **C2 en staging** (`20260929_restringir_update_anon_usuarios.sql`), procedimiento abajo | SQL Editor de staging | Sí (solo permisos) | `rollbacks/20260929_restringir_update_anon_usuarios.rollback.sql` |
+| 1.3 | Repetir la lectura de staging + comparador → **sin diferencias** con producción | Usuario + local | No | Volver a 1.2 |
 | 1.4 | `node --env-file=.env.staging scripts/staging/verificar-entorno.mjs --remoto` (clave ↔ proyecto, solo lectura) | Local | No | FAIL → no seguir |
 | 1.5 | Seed: `node --env-file=.env.staging scripts/staging/seed/aplicar.mjs` (dry-run) y luego `… --aplicar --confirmar=<ref-staging>.supabase.co` | Local → staging | Sí (solo filas ficticias) | `… --aplicar --reset --confirmar=…` borra solo filas del seed |
 | 1.6 | `node --env-file=.env.staging scripts/staging/levantar-staging.mjs` (build + 3 instancias locales; E4 ya activo: `TILA_SESSION_SECRET` está en `.env.staging`) | Local | No | Ctrl+C |
-| 1.7 | Línea de base: `regresion-anon.mjs --aplicadas=ninguna` (sin `--escrituras`), recorrida de §8 en `http://127.0.0.1:3131` (legacy), y Realtime: consola abierta en el panel del chofer, publicar una carga y ver si aparece `DEBUG_REALTIME_EVENT` (esperado: no) | Local | Sí (viajes ficticios de §8) | `limpiar-pruebas.mjs` |
+| 1.7 | Línea de base: `regresion-anon.mjs --aplicadas=C2` (primero sin `--escrituras`; X-C2 escribe y requiere el seed), recorrida de §8 en `http://127.0.0.1:3131` (legacy), y Realtime: consola abierta en el panel del chofer, publicar una carga y ver si aparece `DEBUG_REALTIME_EVENT` (esperado: no) | Local | Sí (viajes ficticios de §8) | `limpiar-pruebas.mjs` |
 
 **Criterio para pasar al Paso 2:** 1.3 sin diferencias, 1.4 PASS, regresión con todas las R en PASS y la recorrida de §8 sin
 errores (salvo pagos si no hay credenciales sandbox, y la reasignación, ver §9).
+
+**Procedimiento de 1.2 (C2 en staging).** C2 no trae `BEGIN/COMMIT` ni verificación propia: se envuelve.
+1. Confirmar en la URL del dashboard el ref de staging `givvbdfieqobcpjuecgt`. Producción (`imbtepvdscdtpxkleihi`) **no**:
+   allí C2 ya está.
+2. Correr `docs/seguridad/fase0/VERIFICAR-ESTADO-PREVIO.sql` (solo lectura). Filas 2 y 3 (C2) deben dar `ok = true`.
+3. En **New query**, pegar `BEGIN;` + el contenido de la migración + `COMMIT;` y ejecutar. Esperado: "Success. No rows
+   returned". Si hay error, el `BEGIN` deshace todo.
+4. Correr `docs/seguridad/fase0/VERIFICAR-ESTADO-POSTERIOR.sql`. Filas BASE (1), C2 (2, 3) y CONTROL (13) deben dar
+   `ok = true`. Las de C3–C5 dan `false` (todavía no aplicadas: es lo esperado).
+5. Repetir 1.3.
+Efecto en la app: ninguno esperado. Producción ya funciona con C2; el navegador no escribe en `usuarios` (online y
+batería van por `PATCH /api/chofer/estado` con service_role), y `authenticated` no se usa (sin Supabase Auth).
 
 **Paso 2: S5** (primera migración de seguridad; aditiva, sin dependencias): pegar
 `20261011_auditoria_operaciones.sql` (trae su `BEGIN/COMMIT` y aborta si queda mal) → bloquear un chofer de prueba desde
@@ -130,7 +150,7 @@ Mismo orden que staging, con más espera entre pasos. **Cada línea es una autor
 1. Deploy del código integrado con `TILA_SESSION_SECRET` (E4), modo `legacy`. Observar 24–48 h (cookies emitidas en cada
    login; ningún error nuevo).
 2. S5 (auditoría).
-3. Fase 0: C2 → C3 → C4 → C5A → C5B, con verificación previa/posterior y 24 h entre C4 y la siguiente.
+3. Fase 0: C3 → C4 → C5A → C5B (C2 ya aplicada), con verificación previa/posterior y 24 h entre C4 y la siguiente.
 4. S1 → S2 → S3 → S4 → S6 → S7 → R1, uno por día hábil, en horario de baja actividad, con alguien mirando el panel admin y
    los logs.
 4. E5 (`dual`) — medir al menos 7 días: la app guarda la sesión en `localStorage` por tiempo indefinido, así que habrá
@@ -215,6 +235,6 @@ entonces la custodia sigue en el anterior. **La reasignación actual asigna sin 
 usa (la verificación de §8 queda en suspenso) y **no puede llegar a producción** sin implementar (3) o desactivar el botón.
 No bloquea los pasos de base ni de autenticación.
 
-**Necesita tu autorización, cada uno por separado:** cada SQL en staging (Paso 1.2, seed, S5 y siguientes); cambio de
+**Necesita tu autorización, cada uno por separado:** cada SQL en staging (Paso 1.2 = C2, seed, S5 y siguientes); cambio de
 Realtime en el panel de staging; luego, cada paso de producción (incluye push y deploy en Vercel); reglas F1 del Firewall;
 merge a `main`.
