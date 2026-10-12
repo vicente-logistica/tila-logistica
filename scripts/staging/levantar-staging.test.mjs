@@ -10,6 +10,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as L from "./levantar-staging.mjs";
 import { REF_PRODUCCION, HOSTS_PRODUCCION } from "./guardas.mjs";
+import { verificarSesion, resolverUsuario } from "../../app/lib/auth/sesion.ts";
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = resolve(AQUI, "levantar-staging.mjs");
@@ -32,6 +33,12 @@ const envOk = (extra = {}) => ({
   ...extra,
 });
 const sin = (env, ...nombres) => { const e = { ...env }; for (const n of nombres) delete e[n]; return e; };
+const bearerValido = (h) => {
+  const m = /^Bearer (\S+)$/.exec(String(h ?? ""));
+  if (!m) return false;
+  const v = verificarSesion(m[1], { env: { TILA_SESSION_SECRET: SESION } });
+  return v.ok && v.userId === L.ID_USUARIO_SONDA && v.alcance === "completa";
+};
 const jwt = (payload) => `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify(payload)).toString("base64url")}.firmaFalsaFirmaFalsa1234`;
 
 // ═══════════════ Falsos ═══════════════
@@ -87,7 +94,13 @@ function depsFalsas({ env = envOk(), fs = fsBase(), puertoOcupado = [], buildCod
       return h;
     },
     matarArbol: (proc) => { matados.push(proc.pid); setImmediate(() => proc.terminar(1, "SIGTERM")); },
-    fetch: async (u, init) => { llamadasFetch.push({ url: String(u), init }); return String(u).includes(L.RUTA_SONDA) ? { ok: sondaStatus === 200, status: sondaStatus } : { ok: fetchOk, status: fetchOk ? 200 : 503 }; },
+    fetch: async (u, init) => {
+      llamadasFetch.push({ url: String(u), init });
+      if (!String(u).includes(L.RUTA_SONDA)) return { ok: fetchOk, status: fetchOk ? 200 : 503 };
+      // Como la ruta real en strict: x-user-id se ignora; solo vale un Bearer firmado con el secreto de staging.
+      if (String(u).startsWith("http://127.0.0.3:3133") && !bearerValido(init?.headers?.authorization)) return { ok: false, status: 401 };
+      return { ok: sondaStatus === 200, status: sondaStatus };
+    },
     sleep: async () => {}, intentos: 3, esperaMs: 0,
     ...extra,
   };
@@ -510,7 +523,10 @@ test("auditoría estática: sin shell:true, sin 0.0.0.0 como destino, sin proces
 test("el script no importa módulos de red (http/https/dns/tls) ni instala nada", () => {
   const src = readFileSync(SCRIPT, "utf8");
   const imports = [...src.matchAll(/^import .* from "([^"]+)"/gm)].map((m) => m[1]);
-  assert.deepEqual(imports.sort(), ["./guardas.mjs", "node:child_process", "node:fs", "node:net", "node:path", "node:url"].sort());
+  assert.deepEqual(imports.sort(), ["../../app/lib/auth/sesion.ts", "./guardas.mjs", "node:child_process", "node:fs", "node:net", "node:path", "node:url"].sort());
+  // sesion.ts (firma de la sesión de la sonda strict) solo puede depender de node:crypto: nada de red ni de Next
+  const srcSesion = readFileSync(resolve(AQUI, "..", "..", "app", "lib", "auth", "sesion.ts"), "utf8");
+  assert.deepEqual([...srcSesion.matchAll(/^import .* from "([^"]+)"/gm)].map((m) => m[1]), ["node:crypto"]);
   assert.ok(!/["'`](npm|npx)(\.cmd)?["'`]/.test(src), "el script no invoca npm/npx");
 });
 
@@ -571,18 +587,23 @@ test("producción sigue bloqueada: con URL/ref de producción no se lanza nada n
   assert.equal(await L.main([], x.d), 2);
   assert.equal(x.spawns.length, 0); assert.equal(x.llamadasFetch.length, 0); assert.equal(x.eventos.length, 0);
 });
-test("sonda: GET (sin cuerpo ni cookies) a /api/cargas/disponibles en cada instancia con x-user-id del chofer1 del seed; el webhook no se usa como sonda", async () => {
+test("sonda: GET (sin cuerpo ni cookies) a /api/cargas/disponibles; legacy/dual con x-user-id; strict: x-user-id solo (→401) y luego Bearer firmado; el webhook no se usa como sonda", async () => {
   const x = depsFalsas();
   assert.equal(await correrYApagar(x), 0);
   const sondas = x.llamadasFetch.filter((c) => c.url.includes(L.RUTA_SONDA));
-  assert.deepEqual(sondas.map((c) => c.url), ["http://127.0.0.1:3131/api/cargas/disponibles", "http://127.0.0.2:3132/api/cargas/disponibles", "http://127.0.0.3:3133/api/cargas/disponibles"]);
-  for (const c of sondas) {
-    assert.equal(c.init.method, "GET"); assert.equal(c.init.body, undefined);
-    assert.deepEqual(Object.keys(c.init.headers), ["x-user-id"]);
-  }
+  assert.deepEqual(sondas.map((c) => c.url).sort(), ["http://127.0.0.1:3131/api/cargas/disponibles", "http://127.0.0.2:3132/api/cargas/disponibles", "http://127.0.0.3:3133/api/cargas/disponibles", "http://127.0.0.3:3133/api/cargas/disponibles"]);
+  for (const c of sondas) { assert.equal(c.init.method, "GET"); assert.equal(c.init.body, undefined); assert.ok(!("cookie" in c.init.headers)); }
+  for (const c of sondas.filter((s) => !s.url.startsWith("http://127.0.0.3"))) assert.deepEqual(c.init.headers, { "x-user-id": L.ID_USUARIO_SONDA });
+  const strict = sondas.filter((s) => s.url.startsWith("http://127.0.0.3"));
+  assert.deepEqual(strict[0].init.headers, { "x-user-id": L.ID_USUARIO_SONDA }, "primero: x-user-id solo");
+  assert.deepEqual(Object.keys(strict[1].init.headers), ["authorization"], "después: solo Bearer, sin x-user-id");
+  assert.ok(bearerValido(strict[1].init.headers.authorization), "el Bearer es una sesión firmada válida del chofer1");
+  const t = todo(x);
+  assert.ok(t.includes("[sonda] strict: la app consultó Supabase") && t.includes("STAGING LISTO"));
+  assert.ok(!t.includes(strict[1].init.headers.authorization.slice(7)), "el token nunca se imprime");
+  sinSecretos(t);
   assert.ok(!L.RUTA_SONDA.includes("mercadopago") && !L.RUTA_SONDA.includes("webhook"));
   // la sonda va DESPUÉS de la readiness y ANTES de "STAGING LISTO"
-  const t = todo(x);
   assert.ok(t.indexOf("[sonda] legacy") > -1 && t.indexOf("[sonda] strict") < t.indexOf("STAGING LISTO"));
 });
 test("la ruta de la sonda existe en app/api, exporta solo GET y no escribe (sin insert/update/delete/upsert/rpc)", () => {
@@ -609,6 +630,47 @@ test("sonda con 401 (la app no llega a Supabase: caso UNABLE_TO_VERIFY_LEAF_SIGN
   assert.equal(x.matados.length, 3);
   const t = todo(x);
   assert.ok(t.includes("no pudo consultar Supabase") && !t.includes("STAGING LISTO"));
+});
+test("tokenSonda: firmado con firmarSesion de la app, del chofer1, alcance completa, vence en TTL_SESION_SONDA_SEG; sin secreto válido → null", () => {
+  const ahora = Date.UTC(2026, 9, 12, 12, 0, 0);
+  const tk = L.tokenSonda(SESION, ahora);
+  const env = { TILA_SESSION_SECRET: SESION };
+  assert.deepEqual(verificarSesion(tk, { env, ahora }), { ok: true, userId: L.ID_USUARIO_SONDA, alcance: "completa" });
+  assert.equal(verificarSesion(tk, { env, ahora: ahora + (L.TTL_SESION_SONDA_SEG - 1) * 1000 }).ok, true);
+  assert.deepEqual(verificarSesion(tk, { env, ahora: ahora + L.TTL_SESION_SONDA_SEG * 1000 }), { ok: false, motivo: "expirada" });
+  assert.ok(L.TTL_SESION_SONDA_SEG <= 300, "credencial efímera");
+  assert.deepEqual(verificarSesion(tk, { env: { TILA_SESSION_SECRET: "x".repeat(40) }, ahora }), { ok: false, motivo: "firma" });
+  assert.equal(L.tokenSonda(undefined), null); assert.equal(L.tokenSonda("corto"), null);
+});
+test("tokenSonda contra el resolver REAL en strict: Bearer → chofer1; x-user-id solo → rechazado (la sonda no debilita strict)", () => {
+  const env = { TILA_AUTH_MODE: "strict", TILA_SESSION_SECRET: SESION };
+  const req = (h) => new Request("http://127.0.0.3:3133" + L.RUTA_SONDA, { headers: h });
+  const ok = resolverUsuario(req({ authorization: `Bearer ${L.tokenSonda(SESION)}` }), { env });
+  assert.equal(ok.userId, L.ID_USUARIO_SONDA); assert.equal(ok.fuente, "bearer");
+  assert.equal(resolverUsuario(req({ "x-user-id": L.ID_USUARIO_SONDA }), { env }).userId, null);
+  assert.equal(resolverUsuario(req({ authorization: `Bearer ${L.tokenSonda("y".repeat(40))}` }), { env }).userId, null, "otro secreto → rechazado");
+});
+test("sondearSupabase strict: si x-user-id solo NO da 401 (strict inactivo) → FALLA; sin token → FALLA sin pedir nada; Bearer 401 → FALLA", async () => {
+  const m = { host: "127.0.0.3", puerto: 3133, modo: "strict" };
+  const token = L.tokenSonda(SESION);
+  const llamadas = [];
+  const f = (stSinSesion, stBearer) => async (u, init) => { llamadas.push(init.headers); return { status: init.headers.authorization ? stBearer : stSinSesion }; };
+  const inactivo = await L.sondearSupabase(f(200, 200), m, { token });
+  assert.equal(inactivo.ok, false); assert.match(inactivo.detalle, /strict NO está rechazando/);
+  llamadas.length = 0;
+  const sinToken = await L.sondearSupabase(f(401, 200), m, { token: null });
+  assert.equal(sinToken.ok, false); assert.equal(llamadas.length, 0);
+  const bearer401 = await L.sondearSupabase(f(401, 401), m, { token });
+  assert.equal(bearer401.ok, false); assert.ok(!bearer401.detalle.includes(token));
+  const bien = await L.sondearSupabase(f(401, 200), m, { token });
+  assert.equal(bien.ok, true); assert.ok(!bien.detalle.includes(token));
+});
+test("sonda strict con secreto de sesión distinto al de la app (Bearer rechazado) → exit 1, se apagan las 3, sin STAGING LISTO", async () => {
+  const x = depsFalsas({ env: envOk({ TILA_SESSION_SECRET: "Z".repeat(50) }) });
+  assert.equal(await L.main([], x.d), 1);
+  assert.equal(x.matados.length, 3);
+  const t = todo(x);
+  assert.ok(t.includes("[sonda] strict: FALLÓ") && !t.includes("STAGING LISTO"));
 });
 test("sonda con 500 en una sola instancia → se apagan todas, exit 1", async () => {
   const x = depsFalsas();

@@ -29,6 +29,7 @@ import net from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HOSTS_PRODUCCION, REF_PRODUCCION, asegurarAppNoProduccion, asegurarNoProduccion } from "./guardas.mjs";
+import { firmarSesion } from "../../app/lib/auth/sesion.ts";
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 export const RAIZ_PROYECTO = resolve(AQUI, "..", "..");
@@ -366,7 +367,8 @@ export function textoPlan() {
   L.push("  4. `next build` UNA vez con el entorno de staging (los NEXT_PUBLIC_* quedan congelados en el build).");
   L.push("  5. Escanear .next/static y .next/server: si aparece el ref/host de Supabase de producción → abortar sin levantar nada.");
   L.push("  6. Lanzar las 3 instancias (sin shell, sin heredar process.env; NODE_OPTIONS=--use-system-ca constante en el env del hijo, TLS nunca se desactiva) y esperar GET " + RUTA_LISTO + " en cada una.");
-  L.push("  6b. Sonda de SOLO LECTURA: GET " + RUTA_SONDA + " (x-user-id del chofer1 del seed) en cada instancia; 200/403 = la app llegó a Supabase. 401/otro → se apaga todo (exit 1).");
+  L.push("  6b. Sonda de SOLO LECTURA: GET " + RUTA_SONDA + " del chofer1 del seed en cada instancia (legacy/dual: x-user-id; strict: x-user-id solo debe dar 401");
+  L.push("      y luego Bearer con sesión firmada en memoria, " + TTL_SESION_SONDA_SEG + " s, nunca impresa); 200/403 = la app llegó a Supabase. 401/otro → se apaga todo (exit 1).");
   L.push("  7. Supervisar: si un hijo muere, se apagan los demás (exit 1); Ctrl+C / SIGTERM apagan todo limpiamente (exit 0).");
   L.push("");
   L.push("Variables OBLIGATORIAS (solo nombres): " + REQUERIDAS.join(", "));
@@ -409,20 +411,44 @@ export const NODE_OPTIONS_HIJOS = FLAGS_NODE_HIJOS.join(" ");
 export function argsNext(nextBin, sub, extra = []) { return [nextBin, sub, ...extra]; }
 
 // ── Sonda de Supabase (readiness, SOLO LECTURA) ─────────────────────────────────────────────────────────────────────────
-// GET /api/cargas/disponibles hace únicamente SELECT (usuarios por id y cargas pendientes); no escribe y no depende del modo de auth (x-user-id).
-// Usa el chofer1 del seed (mismo UUID que scripts/staging/seed/datos.mjs; un test verifica que coincidan). Interpretación:
+// GET /api/cargas/disponibles hace únicamente SELECT (usuarios por id y cargas pendientes); no escribe.
+// Usa el chofer1 del seed (mismo UUID que scripts/staging/seed/datos.mjs; un test verifica que coincidan).
+// Credencial según el modo (la ruta identifica con resolverUsuario):
+//   legacy / dual → x-user-id del chofer1.
+//   strict        → x-user-id se IGNORA por diseño. Primero se comprueba que x-user-id solo dé 401 (strict activo de verdad; si no, FALLA),
+//                   y después se consulta con `Authorization: Bearer <sesión firmada>` del chofer1: token generado en memoria con
+//                   firmarSesion() de la app y el TILA_SESSION_SECRET de staging, vida de TTL_SESION_SONDA_SEG, nunca impreso ni guardado.
+// Interpretación de la consulta autenticada:
 //   200 (chofer) o 403 (usuario existe, otro rol) → la app llegó a Supabase y obtuvo respuesta.
-//   401 → la app NO pudo leer al usuario: o el seed no está aplicado, o la app no alcanza Supabase (TLS/red/clave): la ruta no distingue ambos casos.
+//   401 → la app NO pudo leer al usuario o no aceptó la sesión: seed sin aplicar, TLS/red/clave de Supabase, o secreto de sesión distinto.
 //   otro / red → fallo. No se imprime el cuerpo de la respuesta.
 export const RUTA_SONDA = "/api/cargas/disponibles";
 export const ID_USUARIO_SONDA = "57a91000-0000-4000-8000-000000000021";
-export async function sondearSupabase(fetchFn, { host, puerto }) {
-  let r;
-  try { r = await fetchFn(`http://${host}:${puerto}${RUTA_SONDA}`, { method: "GET", headers: { "x-user-id": ID_USUARIO_SONDA } }); }
-  catch (e) { return { ok: false, detalle: `sin respuesta de la app (${String(e?.name ?? "error")})` }; }
-  const st = r?.status;
-  if (st === 200 || st === 403) return { ok: true, detalle: `HTTP ${st}` };
-  if (st === 401) return { ok: false, detalle: "HTTP 401: la app no pudo leer el usuario del seed en Supabase (seed sin aplicar, o TLS/red/clave de Supabase)" };
+export const TTL_SESION_SONDA_SEG = 120;
+/** Token de sesión firmado SOLO para la sonda de strict. null si no hay secreto válido (la sonda de strict falla). */
+export function tokenSonda(secreto, ahora = Date.now()) {
+  return firmarSesion(ID_USUARIO_SONDA, { env: { TILA_SESSION_SECRET: secreto }, ttlSeg: TTL_SESION_SONDA_SEG, ahora });
+}
+export async function sondearSupabase(fetchFn, { host, puerto, modo }, { token = null } = {}) {
+  const url = `http://${host}:${puerto}${RUTA_SONDA}`;
+  const pedir = async (headers) => {
+    try { return { st: (await fetchFn(url, { method: "GET", headers }))?.status }; }
+    catch (e) { return { error: `sin respuesta de la app (${String(e?.name ?? "error")})` }; }
+  };
+  let headers = { "x-user-id": ID_USUARIO_SONDA };
+  if (modo === "strict") {
+    if (!token) return { ok: false, detalle: "no se pudo firmar la sesión de la sonda (TILA_SESSION_SECRET ausente o corto)" };
+    const sinSesion = await pedir({ "x-user-id": ID_USUARIO_SONDA });
+    if (sinSesion.error) return { ok: false, detalle: sinSesion.error };
+    if (sinSesion.st !== 401) return { ok: false, detalle: `x-user-id sin sesión dio HTTP ${sinSesion.st ?? "?"} (se esperaba 401): strict NO está rechazando el header` };
+    headers = { authorization: `Bearer ${token}` };
+  }
+  const r = await pedir(headers);
+  if (r.error) return { ok: false, detalle: r.error };
+  const st = r.st;
+  const via = modo === "strict" ? " con sesión firmada (x-user-id solo → 401, como corresponde)" : "";
+  if (st === 200 || st === 403) return { ok: true, detalle: `HTTP ${st}${via}` };
+  if (st === 401) return { ok: false, detalle: `HTTP 401${modo === "strict" ? " con sesión firmada" : ""}: la app no pudo leer el usuario del seed en Supabase (seed sin aplicar, o TLS/red/clave de Supabase${modo === "strict" ? ", o secreto de sesión distinto" : ""})` };
   return { ok: false, detalle: `HTTP ${st ?? "?"}` };
 }
 
@@ -561,7 +587,8 @@ export async function main(argv, deps) {
     }
     // 6b) Sonda READ-ONLY: obliga a cada instancia a consultar Supabase (que Next arranque no prueba que llegue a Supabase)
     if (!apagando) {
-      const sondas = await Promise.all(MODOS.map((m) => sondearSupabase(deps.fetch, m).then((s) => ({ m, s }))));
+      const token = tokenSonda(cfg.vars.TILA_SESSION_SECRET); // solo en memoria; nunca se imprime
+      const sondas = await Promise.all(MODOS.map((m) => sondearSupabase(deps.fetch, m, { token }).then((s) => ({ m, s: { ...s, detalle: token ? s.detalle.split(token).join("[REDACTADO]") : s.detalle } }))));
       if (!apagando) {
         for (const { m, s } of sondas) out(`[sonda] ${m.modo}: ${s.ok ? "la app consultó Supabase (solo lectura)" : "FALLÓ"} · ${s.detalle}`);
         const malas = sondas.filter((x) => !x.s.ok);
