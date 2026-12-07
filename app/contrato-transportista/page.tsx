@@ -1,5 +1,5 @@
 import { DocumentoLegal } from "../components/legal/DocumentoLegal";
-import { documento } from "../lib/legal/contrato-transportista/v2026-07";
+import { documento } from "../lib/legal/contrato-transportista/v2026-12";
 
 export const metadata = {
   title: "Contrato de Adhesión para Transportistas Independientes — TILA",

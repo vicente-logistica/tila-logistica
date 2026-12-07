@@ -76,11 +76,7 @@
     <!-- Cámara (evidencias fotográficas de retiro/entrega) -->
     <uses-permission android:name="android.permission.CAMERA" />
 
-    <!-- Acceso a imágenes del dispositivo (Android 13+) -->
-    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
-
-    <!-- Acceso a almacenamiento para versiones anteriores a Android 13 -->
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
-        android:maxSdkVersion="32" />
+    <!-- Sin READ_MEDIA_IMAGES ni READ_EXTERNAL_STORAGE (politica de Google Play sobre fotos y videos): las imagenes se
+         adjuntan con input type="file", que el WebView resuelve con el selector del sistema, sin permiso de almacenamiento. -->
 
 </manifest>

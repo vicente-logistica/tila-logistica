@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { resolverUsuario } from "../../../lib/auth/sesion";
 import { motivoChatCuenta } from "../../../lib/chatCuenta";
 import { registrarAuditoria } from "../../../lib/auditoria";
+import { motivoEnvioBloqueado } from "../../../lib/moderacion/servidor";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -112,6 +113,10 @@ export async function POST(req: Request) {
       detalle: { tipo_chat: tipoValidado, estado_viaje: carga.estado, largo: mensaje.trim().length },
     });
   }
+
+  // ── 7c. Bloqueo entre usuarios (moderación UGC): en el chat del viaje nadie escribe a quien lo bloqueó ni a quien bloqueó.
+  const motivoBloqueo = await motivoEnvioBloqueado(supabaseAdmin, { id: String(usuario.id), rol: String(usuario.rol) }, carga, tipoValidado);
+  if (motivoBloqueo) return NextResponse.json({ error: motivoBloqueo }, { status: 403 });
 
   // ── 8. Insertar — remitente_rol y remitente_nombre siempre desde la BD ────────
   const { error: insertError } = await supabaseAdmin

@@ -9,6 +9,7 @@ import ChatAsistencia from "../components/ChatAsistencia";
 import ChatToast from "../components/ChatToast";
 import BotonCerrarSesion from "../components/BotonCerrarSesion";
 import TarjetaEmpresaDadora from "../components/TarjetaEmpresaDadora";
+import EnlaceEliminarCuenta from "../components/eliminacion/EnlaceEliminarCuenta";
 import { markChatMessagesAsKnown, notifyChatMessage } from "../utils/chatSound";
 import { registrarBackButtonInterceptor } from "../utils/backButtonInterceptor";
 import { labelVehiculo, VehiculoRow } from "../lib/vehiculos";
@@ -40,7 +41,7 @@ const ESTADOS_ACTIVOS   = ["pendiente_pago", "pendiente", "Chofer asignado", "En
 const ESTADOS_HISTORIAL = ["Viaje finalizado", "cancelado", "Cancelado por cliente"];
 
 const SOPORTE_WHATSAPP = "5491158689383";
-const SOPORTE_EMAIL    = "contacto@tilalogistica.com";
+const SOPORTE_EMAIL    = "soporte@msvtecnologia.com";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 const colorEstado = (estado: string) => {
@@ -615,11 +616,9 @@ export default function PanelClientePage() {
   useEffect(() => {
     cargarViajes();
     if (!usuario?.id) return;
-    const canal = supabase.channel(`cliente-rt-${usuario.id}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "cargas", filter: `cliente_id=eq.${usuario.id}` }, () => cargarViajes())
-      .subscribe();
+    // Solo polling: Realtime quedó cerrado para el navegador (S7 + R1); ver docs/seguridad/10-REALTIME-PRIVADO.md.
     const tick = setInterval(cargarViajes, 5000);
-    return () => { supabase.removeChannel(canal); clearInterval(tick); };
+    return () => { clearInterval(tick); };
   }, [usuario?.id]);
 
   // ── No leídos: un único detector por viaje, sin efecto separado de "carga inicial" ──
@@ -707,24 +706,12 @@ export default function PanelClientePage() {
 
     const tick = () => { actualizarBadges(); detectarNuevos(); };
 
-    const canalMensajes = supabase
-      .channel(`cliente-mensajes-${uid}`)
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "mensajes_viaje" },
-        (_payload) => {
-          console.log("CHAT ALERT trigger (RLS-safe)");
-          tick();
-        })
-      .subscribe((status) => {
-        console.log("CHAT ALERT realtime status", status);
-      });
-
-    // Polling fallback por si Realtime no dispara con RLS sin SELECT policy
+    // Solo polling: Realtime quedó cerrado para el navegador (S7 + R1).
     const polling = setInterval(tick, 4000);
     tick();
 
     return () => {
       clearInterval(polling);
-      supabase.removeChannel(canalMensajes);
       if (alertaTimerRef.current) clearTimeout(alertaTimerRef.current);
     };
   }, [usuario?.id]);
@@ -1321,6 +1308,9 @@ export default function PanelClientePage() {
           )}
         </div>
       )}
+
+      {/* Eliminación de cuenta (requisito de Google Play): solo un enlace a /eliminar-cuenta */}
+      <EnlaceEliminarCuenta />
     </main>
   );
 }

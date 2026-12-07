@@ -1,7 +1,7 @@
 import type { TipoDocumentoLegal, DocumentoLegalFuente } from "./tipos";
-import { documento as terminos } from "./terminos/v2026-07";
-import { documento as privacidad } from "./privacidad/v2026-07";
-import { documento as contratoTransportista } from "./contrato-transportista/v2026-07";
+import { documento as terminos } from "./terminos/v2026-12";
+import { documento as privacidad } from "./privacidad/v2026-12";
+import { documento as contratoTransportista } from "./contrato-transportista/v2026-12";
 
 /**
  * El documento VIGENTE (última versión activa) de cada tipo — la misma fuente que usan las

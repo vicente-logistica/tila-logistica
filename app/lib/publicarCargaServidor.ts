@@ -3,6 +3,7 @@ import { autorizarEmpresa } from "./empresas/autorizarEmpresa.ts";
 import { cotizarCarga, camposEconomicosCarga, TIPOS_VEHICULO_VALIDOS } from "./cotizacion.ts";
 import type { ResultadoRutaPublicacion } from "./geo/rutaPublicacion.ts";
 import { motivoBloqueoCuenta } from "./estadoCuenta.ts";
+import { CODIGO_BAJA_CONFIRMADA, esBajaConfirmada, MENSAJE_BAJA_CONFIRMADA } from "./eliminacion/bajaConfirmada.ts";
 
 /**
  * Lógica de POST /api/cargas/publicar, separada del handler para testearla con dobles.
@@ -177,6 +178,7 @@ export async function procesarPublicacion(
     .select()
     .single();
 
+  if (insertError && esBajaConfirmada(insertError)) return error(403, MENSAJE_BAJA_CONFIRMADA, { codigo: CODIGO_BAJA_CONFIRMADA });
   if (insertError || !carga) {
     console.error("[cargas/publicar] error INSERT:", insertError?.message);
     return error(500, "Error al publicar la carga");

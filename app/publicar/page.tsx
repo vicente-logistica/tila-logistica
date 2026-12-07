@@ -7,7 +7,7 @@ import BotonCerrarSesion from "../components/BotonCerrarSesion";
 import SelectorEmpresaPublicacion from "../components/SelectorEmpresaPublicacion";
 
 const SOPORTE_WHATSAPP = "5491158689383";
-const SOPORTE_EMAIL = "contacto@tilalogistica.com";
+const SOPORTE_EMAIL = "soporte@msvtecnologia.com";
 
 const CATEGORIAS_LEGALES = ["N1", "N2", "N3"];
 

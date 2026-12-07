@@ -44,6 +44,8 @@ const RUTAS_PUBLICAS = [
   "app/api/mercadopago/webhook/route.ts", "app/api/distancia/route.ts",
   "app/api/empresas/modulo/route.ts", "app/api/empresas/registro-dadora/route.ts", "app/api/empresas/registro-transportista/route.ts",
   "app/api/empresas/invitaciones/ver/route.ts", "app/api/empresas/invitaciones/registro/route.ts",
+  // Solicitud pública de eliminación (Google Play): identidad = email + contraseña, límites HMAC y campo trampa.
+  "app/api/cuenta/eliminacion/web/route.ts",
 ];
 
 test("toda ruta tiene identidad (resolverUsuario, requerirSesion o la sesión de empresas) salvo las públicas conocidas", () => {

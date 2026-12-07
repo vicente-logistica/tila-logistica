@@ -349,6 +349,12 @@ const INTEGRACIONES_PERMITIDAS = [
   "app/api/admin/usuarios/[id]/estado/route.ts",
   // Cliente suspendido: historial y cancelación solo con sesión firmada y auditoría (revisión final pre-fase 5).
   "app/api/cargas/cancelar-cliente/route.ts", "app/api/cargas/historial-cliente/route.ts",
+  // Eliminación de cuentas (docs/seguridad/09-ELIMINACION-CUENTAS.md): solo sesión firmada, nunca x-user-id.
+  "app/api/cuenta/eliminacion/route.ts", "app/api/admin/eliminaciones/route.ts",
+  "app/api/admin/eliminaciones/[id]/route.ts", "app/api/admin/eliminaciones/vencimientos/route.ts",
+  // Moderación del chat (política UGC de Google Play, app/lib/moderacion): solo sesión firmada, nunca x-user-id.
+  "app/api/chat/reportes/route.ts", "app/api/chat/bloqueos/route.ts",
+  "app/api/admin/reportes-contenido/route.ts", "app/api/admin/reportes-contenido/[id]/route.ts",
 ];
 test("compatibilidad: fuera de las rutas nuevas, solo la publicación de cargas importa el módulo de servidor", () => {
   const ref = /(lib\/|["']\.\/)empresas\/|requerirSesion/;

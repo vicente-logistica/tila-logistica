@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { resolverUsuario } from "../../../lib/auth/sesion";
 import { motivoBloqueoCuenta } from "../../../lib/estadoCuenta";
+import { bloqueadosPor, filtrarMensajesBloqueados } from "../../../lib/moderacion/servidor";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -130,7 +131,8 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: "Error interno al leer mensajes" }, { status: 500 });
     }
 
-    return NextResponse.json({ data: data ?? [] });
+    const ocultos = !esAdmin && tipoValidado === "viaje" ? await bloqueadosPor(supabaseAdmin, String(usuario.id)) : new Set<string>();
+    return NextResponse.json({ data: filtrarMensajesBloqueados(data ?? [], ocultos, esAdmin) });
   }
 
   // ── 6b. Modo lote: varios viaje_id y/o varios tipo_chat en una sola llamada ───
@@ -187,7 +189,8 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: "Error interno al leer mensajes" }, { status: 500 });
     }
 
-    for (const m of data ?? []) {
+    const ocultos = !esAdmin && tiposValidados.includes("viaje") ? await bloqueadosPor(supabaseAdmin, String(usuario.id)) : new Set<string>();
+    for (const m of filtrarMensajesBloqueados(data ?? [], ocultos, esAdmin)) {
       const vid  = String(m.viaje_id);
       const tipo = m.tipo_chat as string;
       if (!paresPermitidos.has(`${vid}:${tipo}`)) continue; // defensa en profundidad

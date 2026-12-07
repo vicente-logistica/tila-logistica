@@ -9,6 +9,8 @@ import ChatToast from "../components/ChatToast";
 import ConfiguracionComisiones from "../components/ConfiguracionComisiones";
 import ConfiguracionOperativa from "../components/ConfiguracionOperativa";
 import ModuloEmpresas from "../components/admin/ModuloEmpresas";
+import EliminacionesAdmin from "../components/admin/EliminacionesAdmin";
+import DenunciasChatAdmin from "../components/admin/DenunciasChatAdmin";
 import { useModuloEmpresas } from "../hooks/useMisEmpresas";
 import { markChatMessagesAsKnown, notifyChatMessage } from "../utils/chatSound";
 import { iniciarPollingVisible } from "../lib/pollingVisible";
@@ -1212,7 +1214,9 @@ type ModuloAdmin =
   | "historial"
   | "chats"
   | "comisiones"
-  | "empresas";
+  | "empresas"
+  | "eliminaciones"
+  | "denuncias";
 
 export default function AdminPage() {
   const { autorizado } = useProtegerRuta("admin");
@@ -1417,13 +1421,8 @@ export default function AdminPage() {
     };
     const cargaInicial = iniciar();
 
-    const channel = supabase.channel("admin-realtime")
-      .on("postgres_changes", { event: "*", schema: "public", table: "cargas" },        () => cargarViajes())
-      .on("postgres_changes", { event: "*", schema: "public", table: "mensajes_viaje" }, () => cargarResumenMensajes())
-      .subscribe();
-
-    // Polling de respaldo: cada 30 s sólo con la pestaña visible y el admin activo
-    // (antes: cada 5 s siempre, también en segundo plano). Ver app/lib/pollingVisible.ts.
+    // Polling (única fuente: Realtime quedó cerrado para el navegador por S7 + R1): cada 30 s sólo con la
+    // pestaña visible y el admin activo. Ver app/lib/pollingVisible.ts y docs/seguridad/10-REALTIME-PRIVADO.md.
     const polling = iniciarPollingVisible({
       tanda: () => Promise.all([cargarViajes(), cargarUsuarios(), cargarResumenMensajes()]),
       intervaloMs: INTERVALO_POLLING_ADMIN_MS,
@@ -1434,7 +1433,6 @@ export default function AdminPage() {
     });
     return () => {
       montadoRef.current = false;
-      supabase.removeChannel(channel);
       polling.detener();
       if (alertaAdminTimerRef.current) clearTimeout(alertaAdminTimerRef.current);
     };
@@ -1757,7 +1755,41 @@ export default function AdminPage() {
             Empresas
           </button>
         )}
+        <button type="button" onClick={() => setModuloActivo("eliminaciones")}
+          className={`px-3 py-3 rounded-2xl font-black text-sm transition ${moduloActivo === "eliminaciones" ? "bg-red-900/40 border border-red-400 text-white" : "bg-zinc-900 border border-zinc-700 text-zinc-400 hover:text-white"}`}>
+          Eliminación de cuentas
+        </button>
+        <button type="button" onClick={() => setModuloActivo("denuncias")}
+          className={`px-3 py-3 rounded-2xl font-black text-sm transition ${moduloActivo === "denuncias" ? "bg-red-900/40 border border-red-400 text-white" : "bg-zinc-900 border border-zinc-700 text-zinc-400 hover:text-white"}`}>
+          Denuncias del chat
+        </button>
       </section>
+
+      {/* Denuncias del chat (moderación UGC) — el servidor exige sesión firmada y rol admin */}
+      {moduloActivo === "denuncias" && (
+      <section className="bg-zinc-900 border border-red-400 rounded-3xl p-6 mb-8">
+        <button type="button" onClick={() => setModuloActivo("inicio")}
+          className="mb-4 text-sm font-black text-zinc-400 hover:text-yellow-400 transition">
+          ← Volver al inicio
+        </button>
+        <h2 className="text-3xl font-black text-red-400 mb-2">Denuncias del chat</h2>
+        <p className="text-zinc-500 text-sm mb-5">Mensajes y usuarios denunciados. Las sanciones (suspender o bloquear la cuenta) se aplican desde Usuarios.</p>
+        <DenunciasChatAdmin />
+      </section>
+      )}
+
+      {/* Solicitudes de eliminación de cuenta — el servidor exige sesión firmada y rol admin */}
+      {moduloActivo === "eliminaciones" && (
+      <section className="bg-zinc-900 border border-red-400 rounded-3xl p-6 mb-8">
+        <button type="button" onClick={() => setModuloActivo("inicio")}
+          className="mb-4 text-sm font-black text-zinc-400 hover:text-yellow-400 transition">
+          ← Volver al inicio
+        </button>
+        <h2 className="text-3xl font-black text-red-400 mb-2">Eliminación de cuentas</h2>
+        <p className="text-zinc-500 text-sm mb-5">Solicitudes (Ley 25.326 art. 16 y Google Play), bloqueos, excepciones, ejecución y retención.</p>
+        <EliminacionesAdmin />
+      </section>
+      )}
 
       {/* Verificación de empresas — el servidor exige sesión firmada y rol admin */}
       {moduloActivo === "empresas" && moduloEmpresas.dadora && (

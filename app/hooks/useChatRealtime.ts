@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { supabase } from "../lib/supabase";
 import {
   markChatMessagesAsKnown,
   notifyChatMessage,
@@ -184,27 +183,11 @@ export function useChatRealtime({
 
     cargarMensajesRef.current();
 
-    const canal = supabase
-      .channel(`chat-rt-${viajeId}-${tipoChat}-${usuarioId}`)
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "mensajes_viaje", filter: `viaje_id=eq.${viajeId}` },
-        (_payload) => {
-          // Con RLS ON, payload.new llega vacío → usamos el evento como trigger
-          // y pedimos los mensajes frescos a la API (que usa service_role, bypasea RLS)
-          cargarMensajesRef.current(true);
-        },
-      )
-      .subscribe((status) => {
-        console.log("CHAT SYNC status", status);
-      });
-
-    // Polling de respaldo cada 3 s con detección de mensajes nuevos
-    // (cubre el caso en que Realtime no dispare por RLS sin SELECT policy)
+    // Polling cada 3 s con detección de mensajes nuevos, por la API (service_role en el servidor). Es la única
+    // fuente: Realtime quedó cerrado para el navegador (S7 + R1); ver docs/seguridad/10-REALTIME-PRIVADO.md.
     const intervalo = setInterval(() => cargarMensajesRef.current(true), 3000);
 
     return () => {
-      supabase.removeChannel(canal);
       clearInterval(intervalo);
       if (alertaTimerRef.current) clearTimeout(alertaTimerRef.current);
     };

@@ -153,7 +153,13 @@ test("F. carga que ya tiene chofer → ya_tomado, no se pisa el chofer", async (
   assert.equal(fila.chofer_id, "otro");
 });
 
-test("los 4 rechazos son distinguibles por codigo y status", () => {
+test("los 5 rechazos son distinguibles por codigo y status", () => {
   const codigos = Object.values(RECHAZOS).map(r => `${r.codigo}:${r.status}`);
-  assert.deepEqual(codigos, ["sin_gps:400", "fuera_de_radio:403", "error_distancia:503", "ya_tomado:409"]);
+  assert.deepEqual(codigos, ["sin_gps:400", "fuera_de_radio:403", "error_distancia:503", "ya_tomado:409", "baja_confirmada:403"]);
+});
+
+test("baja confirmada: el rechazo del trigger de E2 se informa como tal (403), no como ya_tomado", async () => {
+  const db = { from: () => { const q = { update: () => q, eq: () => q, is: () => q, select: () => q,
+    single: async () => ({ data: null, error: { code: "P0001", message: "TILA_BAJA_CONFIRMADA: la cuenta tiene una solicitud de eliminación confirmada" } }) }; return q; } };
+  assert.deepEqual(await asignarChoferAtomico(db, 7, "chofer-1"), RECHAZOS.baja_confirmada);
 });

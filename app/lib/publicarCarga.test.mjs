@@ -280,3 +280,12 @@ test("el handler sólo conecta: helper de ruta del servidor + procesarPublicacio
   assert.match(src, /procesarPublicacion\(/);
   assert.doesNotMatch(src, /\.insert\(|\.from\("cargas"\)/);
 });
+
+test("baja confirmada: el rechazo del trigger de E2 se informa como 403 claro (no 500 genérico)", async () => {
+  const { db } = baseFalsa({ errorCarga: { code: "P0001", message: "TILA_BAJA_CONFIRMADA: la cuenta tiene una solicitud de eliminación confirmada" } });
+  const { obtenerRuta } = rutaFalsa([399_400]);
+  const r = await publicar({ db, obtenerRuta }, bodyBase());
+  assert.equal(r.status, 403);
+  assert.equal(r.body.codigo, "baja_confirmada");
+  assert.match(r.body.error, /eliminación confirmada/);
+});

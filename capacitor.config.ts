@@ -9,8 +9,11 @@ const config: CapacitorConfig = {
   server: {
     // Toda la lógica (API Routes, Supabase, Mercado Pago) sigue en Vercel.
     // La app nativa es un WebView que carga esta URL.
-    url: "https://tila-logistica.vercel.app",
-    cleartext: false,
+    // SOLO para builds de PRUEBA en un dispositivo (p. ej. TILA_CAP_SERVER_URL=http://localhost:3133 + `adb reverse`):
+    // sin la variable, siempre producción. El AAB de Google Play se verifica con scripts/android/verificar-aab.mjs,
+    // que rechaza cualquier otra URL.
+    url: process.env.TILA_CAP_SERVER_URL || "https://tila-logistica.vercel.app",
+    cleartext: (process.env.TILA_CAP_SERVER_URL ?? "").startsWith("http://"),
   },
   plugins: {
     SplashScreen: {

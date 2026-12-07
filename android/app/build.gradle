@@ -16,8 +16,25 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Firma de release (clave de SUBIDA de Google Play). Las credenciales NUNCA van al repositorio: se leen de un
+    // archivo .properties FUERA del repo cuya ruta llega por la variable de entorno TILA_KEYSTORE_PROPS, con las claves
+    // storeFile, storePassword, keyAlias, keyPassword. Sin esa variable, el bundle de release sale sin firmar.
+    def propsFirma = System.getenv("TILA_KEYSTORE_PROPS")
+    if (propsFirma) {
+        def p = new Properties()
+        file(propsFirma).withInputStream { p.load(it) }
+        signingConfigs {
+            release {
+                storeFile file(p.getProperty("storeFile"))
+                storePassword p.getProperty("storePassword")
+                keyAlias p.getProperty("keyAlias")
+                keyPassword p.getProperty("keyPassword")
+            }
+        }
+    }
     buildTypes {
         release {
+            if (propsFirma) { signingConfig signingConfigs.release }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

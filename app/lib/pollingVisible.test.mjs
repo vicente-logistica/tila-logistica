@@ -260,16 +260,28 @@ test("admin: conserva la carga inicial (los 3 loaders, con setCargando) y la pas
   assert.match(efecto, /enCursoInicial: cargaInicial/);
 });
 
-// Cierre 2026-10-11: se quitaron las suscripciones a `usuarios` y `paradas_viaje` (no están publicadas en Realtime: nunca
-// emitían; las paradas se leen por /api/cargas/paradas). Quedan las de las 2 tablas publicadas (ver S7).
-test("admin: Realtime intacto (mismo canal, las 2 tablas publicadas y sus callbacks) y se cierra al desmontar", () => {
-  assert.match(efecto, /supabase\.channel\("admin-realtime"\)/);
-  const suscripciones = [...efecto.matchAll(/table: "(\w+)" \},\s*\(\) => (\w+)\(\)\)/g)].map((m) => [m[1], m[2]]);
-  assert.deepEqual(suscripciones, [["cargas", "cargarViajes"], ["mensajes_viaje", "cargarResumenMensajes"]]);
-  assert.match(efecto, /\.subscribe\(\);/);
+// 2026-12-05: S7 sacó `cargas` y `mensajes_viaje` de la publicación y R1 deja solo canales privados (sin policies en
+// realtime.messages = nadie entra). El admin vive solo del polling, que se detiene al desmontar.
+test("admin: sin canales Realtime; el polling es la única fuente y se detiene al desmontar", () => {
+  assert.doesNotMatch(efecto, /supabase\.channel\(|postgres_changes/);
   const cleanup = efecto.slice(efecto.lastIndexOf("return () => {"));
-  assert.match(cleanup, /supabase\.removeChannel\(channel\);/);
   assert.match(cleanup, /polling\.detener\(\);/);
+});
+
+test("ninguna pantalla abre canales Realtime desde el navegador (S7 + R1: siempre serían rechazados y reintentarían)", async () => {
+  const { readdirSync, statSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const raiz = fileURLToPath(new URL("../", import.meta.url));
+  const conCanal = [];
+  const recorrer = (dir) => {
+    for (const n of readdirSync(dir)) {
+      const p = join(dir, n);
+      if (statSync(p).isDirectory()) { if (n !== "node_modules") recorrer(p); continue; }
+      if (/\.(tsx?|jsx?)$/.test(n) && /\.channel\(|postgres_changes/.test(readFileSync(p, "utf8"))) conCanal.push(p);
+    }
+  };
+  recorrer(raiz);
+  assert.deepEqual(conCanal, []);
 });
 
 // Cuerpo de un loader del panel: desde `const <nombre> = useCallback(async () => {` hasta su `}, []);`.

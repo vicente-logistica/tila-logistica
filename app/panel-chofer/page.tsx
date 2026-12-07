@@ -6,6 +6,7 @@ import { useProtegerRuta } from "../hooks/useProtegerRuta";
 import HistorialChofer from "../components/historial-chofer";
 import BotonCerrarSesion from "../components/BotonCerrarSesion";
 import TarjetaEmpresasChofer from "../components/TarjetaEmpresasChofer";
+import EnlaceEliminarCuenta from "../components/eliminacion/EnlaceEliminarCuenta";
 import MapaTILA, { ParadaMapa } from "../components/MapaTILA";
 import GestionVehiculosChofer from "../components/GestionVehiculosChofer";
 import { leerVehiculoActivo, leerMiDocumentacion } from "../lib/vehiculosCliente";
@@ -21,7 +22,7 @@ import { leerParadas } from "../lib/paradasCliente";
 
 const LABELS = ["A", "B", "C", "D", "E", "F"];
 const SOPORTE_WHATSAPP = "5491158689383";
-const SOPORTE_EMAIL    = "contacto@tilalogistica.com";
+const SOPORTE_EMAIL    = "soporte@msvtecnologia.com";
 
 const ESTADOS_ACTIVOS = [
   "Chofer asignado", "En camino", "Carga retirada", "En ruta", "Descarga completada",
@@ -87,7 +88,6 @@ export default function PanelChoferPage() {
   // ID del último set de cargas — para no re-renderizar si los datos son iguales
   const cargasHashRef     = useRef<string>("");
   // Evitar re-suscripción al canal en cada render
-  const canalRef          = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const intervaloRef      = useRef<ReturnType<typeof setInterval> | null>(null);
   // Alarma SOLO para cargas dentro del radio (cargasCercanas), nunca `cargas` crudas —
   // ver el efecto que usa pasoAlarmaCercanas más abajo. `cercanosSonadosRef` son los ids
@@ -511,47 +511,17 @@ export default function PanelChoferPage() {
     if (vehiculoActivoResuelto) cargarCargasRef.current("vehiculoActivo:resuelto");
   }, [vehiculoActivoResuelto]);
 
-  // ─── Suscripción Supabase + polling — se monta UNA sola vez ──────────────
+  // ─── Polling de cargas — se monta UNA sola vez ───────────────────────────
+  // Única fuente: Realtime quedó cerrado para el navegador (S7 saca `cargas` de la publicación y R1 solo admite
+  // canales privados); ver docs/seguridad/10-REALTIME-PRIVADO.md. cargarCargas detecta los IDs nuevos y dispara la alarma.
   useEffect(() => {
     cargarCargasRef.current("mount");
 
-    // Canal realtime — INSERT dispara alarma INMEDIATA antes de cargar datos
-    canalRef.current = supabase
-      .channel("panel-chofer-realtime")
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "cargas" }, (payload) => {
-        console.log("DEBUG_REALTIME_EVENT", { tipo: "INSERT", id: payload.new?.id, estado: (payload.new as Record<string, unknown>)?.estado, chofer_id: (payload.new as Record<string, unknown>)?.chofer_id, payload });
-        // INSERT real → siempre resetear silencio y contador de rechazos
-        silenciadoRef.current = false;
-        rechazosConsecutivosRef.current = 0;
-        // cargarCargas detectará el ID nuevo y disparará la alarma
-        cargarCargasRef.current("realtime:INSERT");
-      })
-      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "cargas" }, (payload) => {
-        console.log("DEBUG_REALTIME_EVENT", {
-          tipo: "UPDATE",
-          id: payload.new?.id,
-          estadoAnterior: (payload.old as Record<string, unknown>)?.estado,
-          estadoNuevo: (payload.new as Record<string, unknown>)?.estado,
-          choferIdAnterior: (payload.old as Record<string, unknown>)?.chofer_id,
-          choferIdNuevo: (payload.new as Record<string, unknown>)?.chofer_id,
-          payload,
-        });
-        cargarCargasRef.current("realtime:UPDATE");
-      })
-      // DELETE: no existía este listener — se agrega SOLO para diagnóstico, no dispara ninguna acción.
-      .on("postgres_changes", { event: "DELETE", schema: "public", table: "cargas" }, (payload) => {
-        console.log("DEBUG_REALTIME_EVENT", { tipo: "DELETE", id: (payload.old as Record<string, unknown>)?.id, payload });
-      })
-      .subscribe();
-
-    // Polling cada 10s como fallback — no fuente principal
     intervaloRef.current = setInterval(() => {
-      console.log("DEBUG_POLLING_TICK", { hora: new Date().toISOString() });
       cargarCargasRef.current("polling:10s");
     }, 10000);
 
     return () => {
-      if (canalRef.current)    supabase.removeChannel(canalRef.current);
       if (intervaloRef.current) clearInterval(intervaloRef.current);
       detenerAlarmaViaje("cleanup:efecto-suscripcion");
     };
@@ -1074,6 +1044,7 @@ export default function PanelChoferPage() {
               <TarjetaEmpresasChofer />
               {bloquesSoporte}
               <div className="mt-5 flex justify-center"><BotonCerrarSesion /></div>
+              <EnlaceEliminarCuenta />
             </section>
 
           ) : (
@@ -1214,6 +1185,7 @@ export default function PanelChoferPage() {
               <TarjetaEmpresasChofer />
               {bloquesSoporte}
               <div className="mt-5 flex justify-center"><BotonCerrarSesion /></div>
+              <EnlaceEliminarCuenta />
               <p className="text-zinc-500 text-center mt-6">Viaje {indice + 1} de {cargasCercanas.length}</p>
             </section>
           )}

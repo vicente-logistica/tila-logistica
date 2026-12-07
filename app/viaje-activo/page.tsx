@@ -475,37 +475,25 @@ export default function ViajeActivoPage() {
           setTimeout(() => { snd.pause(); snd.currentTime = 0; }, 7100);
         } catch { /* silencioso */ }
         setViajeCanceladoPorCliente(true);
+        return;
       }
+      // Cambios hechos por otros (pago del cliente, admin): reemplaza a la suscripción Realtime, que quedó
+      // cerrada por S7 (tablas fuera de la publicación) y R1 (solo canales privados).
+      setViaje((prev: any) => {
+        if (!prev) return carga;
+        // El PATCH de GPS ya se aplicó de forma optimista en el efecto de watchPosition; si la lectura solo
+        // trae ese mismo eco, evitamos un re-render redundante del mapa.
+        const soloEcoGps =
+          prev.lat === carga.lat &&
+          prev.lng === carga.lng &&
+          prev.velocidad === carga.velocidad &&
+          prev.estado === carga.estado &&
+          prev.pago_estado === carga.pago_estado;
+        return soloEcoGps ? prev : { ...prev, ...carga };
+      });
     }, 5000);
     return () => clearInterval(poll);
   }, [router]);
-
-  // ─── Realtime ─────────────────────────────────────────────────────────────
-  useEffect(() => {
-    const viajeId = localStorage.getItem("viajeActivoId");
-    if (!viajeId) return;
-    const canal = supabase.channel(`viaje-activo-rt-${viajeId}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "cargas", filter: `id=eq.${viajeId}` },
-        (payload) => {
-          const nuevo = payload.new as Record<string, unknown>;
-          if (!nuevo || Object.keys(nuevo).length === 0) return;
-          setViaje((prev: any) => {
-            if (!prev) return nuevo;
-            // El PATCH de GPS ya se aplicó de forma optimista en el efecto de watchPosition;
-            // si el realtime sólo trae ese mismo eco, evitamos un re-render redundante
-            // (cada tick de GPS generaba hasta 2 renders del mapa por esta duplicación).
-            const soloEcoGps =
-              prev.lat === nuevo.lat &&
-              prev.lng === nuevo.lng &&
-              prev.velocidad === nuevo.velocidad &&
-              prev.estado === nuevo.estado &&
-              prev.pago_estado === nuevo.pago_estado;
-            return soloEcoGps ? prev : nuevo;
-          });
-        })
-      .subscribe();
-    return () => { supabase.removeChannel(canal); };
-  }, []);
 
   // ─── Listener externo de mensajes (independiente del panel de chat) ────────
   useEffect(() => {
@@ -558,25 +546,12 @@ export default function ViajeActivoPage() {
       setNoLeidosSoporte(nuevoSoporte);
     };
 
-    const canalMensajes = supabase
-      .channel(`viaje-activo-chat-${viajeId}`)
-      .on("postgres_changes",
-        { event: "INSERT", schema: "public", table: "mensajes_viaje", filter: `viaje_id=eq.${viajeId}` },
-        (_payload) => {
-          console.log("CHAT ALERT trigger (RLS-safe)");
-          actualizarNoLeidos();
-        })
-      .subscribe((status) => {
-        console.log("CHAT ALERT realtime status", status);
-      });
-
-    // Polling fallback por si Realtime no dispara con RLS sin SELECT policy
+    // Solo polling: Realtime quedó cerrado para el navegador (S7 + R1); ver docs/seguridad/10-REALTIME-PRIVADO.md.
     const polling = setInterval(() => actualizarNoLeidos(), 4000);
 
     return () => {
       clearTimeout(t);
       clearInterval(polling);
-      supabase.removeChannel(canalMensajes);
       if (alertaTimerRef.current) clearTimeout(alertaTimerRef.current);
     };
   }, []);

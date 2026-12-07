@@ -84,7 +84,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Error al crear la cuenta" }, { status: 500 });
     }
 
-    console.log("[registro-cliente] ✅ nuevo cliente creado — id:", nuevo.id, "| email:", emailNorm);
+    console.log("[registro-cliente] ✅ nuevo cliente creado — id:", nuevo.id);
 
     // ── 6. Registrar consentimientos legales auditables ───────────────────────
     const errorConsent = await registrarConsentimiento({

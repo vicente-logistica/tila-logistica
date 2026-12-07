@@ -1,6 +1,7 @@
 import { esCoordenadaValida, type PuntoGeo } from "./geo/haversine.ts";
 import { validarRadioInicial } from "./geo/calculoDistanciaCarga.ts";
 import { RADIO_INICIAL_KM } from "./geo/config.ts";
+import { esBajaConfirmada, MENSAJE_BAJA_CONFIRMADA } from "./eliminacion/bajaConfirmada.ts";
 
 /**
  * Reglas de /api/cargas/aceptar separadas del handler (que depende de Next y de un
@@ -9,7 +10,7 @@ import { RADIO_INICIAL_KM } from "./geo/config.ts";
  * `codigo` es estable y lo lee el cliente para distinguir cada rechazo; `error` es el
  * texto que se le muestra al chofer.
  */
-export type CodigoRechazoAceptacion = "sin_gps" | "fuera_de_radio" | "error_distancia" | "ya_tomado";
+export type CodigoRechazoAceptacion = "sin_gps" | "fuera_de_radio" | "error_distancia" | "ya_tomado" | "baja_confirmada";
 
 export interface RechazoAceptacion {
   ok: false;
@@ -27,6 +28,7 @@ export const RECHAZOS = {
   fuera_de_radio: { ok: false, status: 403, codigo: "fuera_de_radio", error: mensajeFueraDeRadio(RADIO_INICIAL_KM) },
   error_distancia: { ok: false, status: 503, codigo: "error_distancia", error: "No pudimos calcular la distancia al punto de retiro. Probá de nuevo en unos segundos." },
   ya_tomado: { ok: false, status: 409, codigo: "ya_tomado", error: "Este viaje ya fue tomado por otro chofer" },
+  baja_confirmada: { ok: false, status: 403, codigo: "baja_confirmada", error: MENSAJE_BAJA_CONFIRMADA },
 } as const satisfies Record<CodigoRechazoAceptacion, RechazoAceptacion>;
 
 /** Sin GPS válido no se puede validar el radio — FAIL-CLOSED: se rechaza, nunca se
@@ -74,6 +76,7 @@ export async function asignarChoferAtomico(
     .is("chofer_id", null)
     .select("id")
     .single();
+  if (error && esBajaConfirmada(error)) return RECHAZOS.baja_confirmada;
   if (error || !data) return RECHAZOS.ya_tomado;
   return { ok: true, viajeId: data.id };
 }

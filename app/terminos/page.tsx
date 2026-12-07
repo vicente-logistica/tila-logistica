@@ -1,5 +1,5 @@
 import { DocumentoLegal } from "../components/legal/DocumentoLegal";
-import { documento } from "../lib/legal/terminos/v2026-07";
+import { documento } from "../lib/legal/terminos/v2026-12";
 
 export const metadata = {
   title: "Términos y Condiciones — TILA",

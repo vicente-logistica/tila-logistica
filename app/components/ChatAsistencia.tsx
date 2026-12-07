@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useChatRealtime } from "../hooks/useChatRealtime";
 import ChatToast from "./ChatToast";
+import ModeracionChat, { type DenunciaPedida } from "./ModeracionChat";
 
 export type TipoChat = "viaje" | "soporte_cliente" | "soporte_chofer";
 
@@ -68,6 +69,9 @@ export default function ChatAsistencia({
   const [abierto, setAbierto]   = useState(false);
   const [texto, setTexto]       = useState("");
   const [enviando, setEnviando] = useState(false);
+  // Moderación (contenido generado por usuarios): solo cliente y transportista, en el chat del viaje.
+  const moderable = tipoChat === "viaje" && usuarioRol !== "admin";
+  const [denuncia, setDenuncia] = useState<DenunciaPedida | null>(null);
 
   const inputRef       = useRef<HTMLInputElement | null>(null);
   // ÚNICO target de scroll — nunca se scrollea window ni la página
@@ -174,7 +178,14 @@ export default function ChatAsistencia({
                 }`}>
                   {m.mensaje}
                 </div>
-                <span className="text-zinc-600 text-[10px] select-none">{formatHora(m.created_at)}</span>
+                <span className="text-zinc-600 text-[10px] select-none">
+                  {formatHora(m.created_at)}
+                  {moderable && !esMio && m.remitente_rol !== "admin" && (
+                    <button type="button" onClick={() => setDenuncia({ mensajeId: String(m.id) })} className="ml-2 text-zinc-500 hover:text-red-400">
+                      Denunciar
+                    </button>
+                  )}
+                </span>
               </div>
             </div>
           );
@@ -182,6 +193,10 @@ export default function ChatAsistencia({
       )}
     </div>
   );
+
+  const Moderacion = moderable ? (
+    <ModeracionChat viajeId={viajeId} denuncia={denuncia} setDenuncia={setDenuncia} />
+  ) : null;
 
   // flex-shrink-0 → siempre visible abajo, nunca se corta
   const InputChat = (
@@ -214,6 +229,7 @@ export default function ChatAsistencia({
   if (modoInline) {
     return (
       <div className="h-full w-full flex flex-col bg-zinc-950">
+        {Moderacion}
         {ListaMensajes}
         {InputChat}
       </div>
@@ -255,6 +271,7 @@ export default function ChatAsistencia({
             <p className="text-yellow-400 font-black text-sm">{tituloPorTipo(tipoChat)}</p>
             <button onClick={() => setAbierto(false)} className="text-zinc-500 hover:text-white w-7 h-7 flex items-center justify-center transition">✕</button>
           </div>
+          {Moderacion}
           {ListaMensajes}
           {InputChat}
         </div>

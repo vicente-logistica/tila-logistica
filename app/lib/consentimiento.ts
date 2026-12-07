@@ -270,6 +270,6 @@ export async function registrarConsentimiento({
     return error.message;
   }
 
-  console.log("[consentimiento] ✅ consentimientos registrados — usuario:", usuarioId, "| docs:", documentos.join(", "), "| ip:", ip);
+  console.log("[consentimiento] ✅ consentimientos registrados — usuario:", usuarioId, "| docs:", documentos.join(", "));
   return null;
 }

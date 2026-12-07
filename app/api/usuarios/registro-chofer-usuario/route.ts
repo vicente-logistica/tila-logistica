@@ -108,7 +108,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Error al crear la cuenta de chofer" }, { status: 500 });
     }
 
-    console.log("[registro-chofer-usuario] ✅ nuevo chofer creado — id:", nuevoUsuario.id, "| email:", emailNorm);
+    console.log("[registro-chofer-usuario] ✅ nuevo chofer creado — id:", nuevoUsuario.id);
 
     // ── 5. Registrar consentimientos legales auditables (tres documentos) ─────
     const errorConsent = await registrarConsentimiento({
