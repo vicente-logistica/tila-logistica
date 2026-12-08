@@ -355,6 +355,8 @@ const INTEGRACIONES_PERMITIDAS = [
   // Moderación del chat (política UGC de Google Play, app/lib/moderacion): solo sesión firmada, nunca x-user-id.
   "app/api/chat/reportes/route.ts", "app/api/chat/bloqueos/route.ts",
   "app/api/admin/reportes-contenido/route.ts", "app/api/admin/reportes-contenido/[id]/route.ts",
+  // Cierre de datos personales (nombre, teléfono, batería): solo partes del viaje o admin, con sesión firmada.
+  "app/api/usuarios/contrapartes/route.ts",
 ];
 test("compatibilidad: fuera de las rutas nuevas, solo la publicación de cargas importa el módulo de servidor", () => {
   const ref = /(lib\/|["']\.\/)empresas\/|requerirSesion/;

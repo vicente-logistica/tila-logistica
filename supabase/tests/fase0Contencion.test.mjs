@@ -4,7 +4,7 @@ import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join, relative, sep } from "node:path";
 import {
-  CONSULTAS, COLUMNAS_USUARIOS_ANON, COLUMNAS_USUARIOS_TODAS, ARCHIVOS_CLIENTE_ANON,
+  CONSULTAS_VIGENTES, COLUMNAS_USUARIOS_ANON, COLUMNAS_USUARIOS_ANON_VIGENTES, COLUMNAS_USUARIOS_TODAS, ARCHIVOS_CLIENTE_ANON,
 } from "../../scripts/staging/smoke/consultas-anon-frontend.mjs";
 import { auditar } from "../../scripts/staging/auditar-sql-solo-lectura.mjs";
 
@@ -211,20 +211,20 @@ test("inventario: cada archivo del navegador que consulta TABLAS con la anon est
 });
 test("inventario: las consultas anon del código y las de CONSULTAS son exactamente las mismas", () => {
   const codigo = new Set(DEL_CODIGO.map(clave));
-  const inventario = new Set(CONSULTAS.map(claveInventario));
+  const inventario = new Set(CONSULTAS_VIGENTES.map(claveInventario));
   const faltan = [...codigo].filter((k) => !inventario.has(k));
   const sobran = [...inventario].filter((k) => !codigo.has(k));
   assert.deepEqual({ faltanEnElInventario: faltan, sobranEnElInventario: sobran }, { faltanEnElInventario: [], sobranEnElInventario: [] },
     "actualizar scripts/staging/smoke/consultas-anon-frontend.mjs (y revisar si afecta a C2–C5)");
 });
-test("C4: ningún componente lee de usuarios con la anon una columna fuera de las 12 (ni select=*, ni filtros)", () => {
+test("C4 + cierre 2026-12-07: ningún componente lee de usuarios con la anon nombre, teléfono, batería ni otra columna fuera de las vigentes", () => {
   const usuarios = DEL_CODIGO.filter((q) => q.tabla === "usuarios");
-  assert.ok(usuarios.length >= 8);
+  assert.ok(usuarios.length >= 4);
   for (const q of usuarios) {
     assert.equal(q.op, "select", `${q.archivo}: el navegador NO debe escribir usuarios (C2)`);
     assert.notEqual(q.columnas, "*", `${q.archivo}: select=* en usuarios fallaría tras C4`);
     for (const c of [...q.columnas.split(","), ...q.filtros.map((f) => f.split(":")[1])]) {
-      assert.ok(COLUMNAS_USUARIOS_ANON.includes(c), `${q.archivo}: usuarios.${c} no está entre las 12 columnas de C4`);
+      assert.ok(COLUMNAS_USUARIOS_ANON_VIGENTES.includes(c), `${q.archivo}: usuarios.${c} no está entre las columnas que la anon sigue leyendo`);
     }
   }
 });

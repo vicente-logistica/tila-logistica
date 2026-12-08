@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { supabase } from "../lib/supabase";
+import { leerContrapartes } from "../lib/contrapartesCliente";
 import BotonCerrarSesion from "../components/BotonCerrarSesion";
 import { useProtegerRuta } from "../hooks/useProtegerRuta";
 import ChatAsistencia from "../components/ChatAsistencia";
@@ -1352,34 +1352,17 @@ export default function AdminPage() {
         setParadasPorCarga(agrupadas);
       }
 
-      // Cargar info de choferes para viajes activos
-      const choferIds = [...new Set(
-        cargasData
-          .filter((c: any) => c.chofer_id && String(c.chofer_id).length > 10)
-          .map((c: any) => String(c.chofer_id).trim())
-      )];
+      // Cargar info de choferes (nombre y batería): por el servidor con sesión firmada de administrador.
+      const cargasConChofer = cargasData
+        .filter((c: any) => c.chofer_id && String(c.chofer_id).length > 10)
+        .map((c: any) => c.id);
 
-      if (choferIds.length > 0) {
-        const { data: dataChoferes, error: errorChoferes } = await supabase
-          .from("usuarios")
-          .select("id, nombre, bateria_nivel, bateria_cargando, ultima_senal_at")
-          .in("id", choferIds);
+      if (cargasConChofer.length > 0) {
+        const porCarga = await leerContrapartes(String(adminId), cargasConChofer);
         if (!montadoRef.current) return;
 
-        if (errorChoferes) console.warn("Error cargando choferes:", errorChoferes);
-
-        if (dataChoferes && dataChoferes.length > 0) {
-          const infoMap: Record<string, any> = {};
-          cargasData.forEach((c: any) => {
-            if (c.chofer_id) {
-              const chofer = dataChoferes.find(
-                (ch: any) => String(ch.id).trim() === String(c.chofer_id).trim()
-              );
-              if (chofer) infoMap[String(c.id)] = chofer;
-            }
-          });
-          setChoferInfoPorCarga(infoMap);
-        }
+        if (!porCarga) console.warn("Error cargando choferes");
+        else if (Object.keys(porCarga).length > 0) setChoferInfoPorCarga(porCarga);
       }
     }
   }, []);

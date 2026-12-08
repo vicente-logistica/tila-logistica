@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { supabase } from "../lib/supabase";
+import { leerContrapartes, usuariosDe } from "../lib/contrapartesCliente";
 import { useProtegerRuta } from "../hooks/useProtegerRuta";
 import MapaTILA, { ResumenRuta } from "../components/MapaTILA";
 import ChatAsistencia from "../components/ChatAsistencia";
@@ -577,13 +577,14 @@ export default function PanelClientePage() {
     }
 
     // Choferes
-    const choferIds = [...new Set(todos.filter(v => v.chofer_id && String(v.chofer_id).length > 10).map(v => String(v.chofer_id)))];
-    if (choferIds.length > 0) {
-      const { data: dc } = await supabase.from("usuarios")
-        .select("id, nombre, vehiculo, telefono, bateria_nivel, bateria_cargando, ultima_senal_at, online, vehiculo_activo_id").in("id", choferIds);
-      if (dc) {
+    // Nombre, teléfono y batería del chofer: por el servidor con sesión firmada, solo de los viajes de este cliente.
+    const cargasConChofer = todos.filter(v => v.chofer_id && String(v.chofer_id).length > 10).map(v => v.id);
+    if (cargasConChofer.length > 0) {
+      const porCarga = await leerContrapartes(String(usuario.id), cargasConChofer);
+      if (porCarga) {
+        const dc = usuariosDe(porCarga);
         const map: Record<string, any> = {};
-        todos.forEach(v => { if (v.chofer_id) { const c = dc.find(ch => ch.id === v.chofer_id); if (c) map[String(v.id)] = c; } });
+        todos.forEach(v => { if (v.chofer_id) { const c = porCarga[String(v.id)]; if (c) map[String(v.id)] = c; } });
         setChoferPorViaje(map);
 
         const vehiculoIds = [...new Set(dc.filter(c => c.vehiculo_activo_id).map(c => c.vehiculo_activo_id))];

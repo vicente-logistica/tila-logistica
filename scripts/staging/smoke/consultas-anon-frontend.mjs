@@ -31,14 +31,19 @@ export const COLUMNAS_USUARIOS_CERRADAS = Object.freeze(COLUMNAS_USUARIOS_TODAS.
 
 /** Archivos del navegador que importan el cliente anon y consultan tablas (los demás usan la API del servidor). */
 export const ARCHIVOS_CLIENTE_ANON = Object.freeze([
-  "app/admin/page.tsx",
   "app/components/GestionVehiculosChofer.tsx",
-  "app/components/historial-chofer.tsx",
-  "app/components/historial-cliente.tsx",
   "app/panel-chofer/page.tsx",
-  "app/panel-cliente/page.tsx",
   "app/viaje-activo/page.tsx",
 ]);
+
+/**
+ * Cierre de datos personales (2026-12-07, migración 20261207_usuarios_cerrar_datos_personales_anon.sql): R01, R03, R04 y R07
+ * pasaron a GET /api/usuarios/contrapartes (sesión firmada, solo partes del viaje o admin) y la anon deja de leer estas columnas.
+ * Las consultas quedan abajo marcadas `retirada` (historia de C4 y su regresión de staging); el inventario vigente las excluye.
+ */
+export const COLUMNAS_USUARIOS_PERSONALES_CERRADAS = Object.freeze(["nombre", "telefono", "bateria_nivel", "bateria_cargando", "ultima_senal_at"]);
+/** Columnas de usuarios que la anon sigue leyendo después del cierre (las que usan R02, R05, R06 y R08). */
+export const COLUMNAS_USUARIOS_ANON_VIGENTES = Object.freeze(COLUMNAS_USUARIOS_ANON.filter((c) => !COLUMNAS_USUARIOS_PERSONALES_CERRADAS.includes(c)));
 
 // Valores de prueba: salen SIEMPRE del seed ficticio de staging (scripts/staging/seed/datos.mjs → D).
 const choferes12 = (D) => [D.ID.chofer1, D.ID.chofer2];
@@ -51,19 +56,19 @@ const clientes12 = (D) => [D.ID.cliente1, D.ID.cliente2];
  */
 export const CONSULTAS = Object.freeze([
   // ── usuarios (C3 y C4 la afectan) ────────────────────────────────────────────────────────────────────────────────────
-  { id: "R01", origen: "app/admin/page.tsx:1330", archivo: "app/admin/page.tsx", tabla: "usuarios", op: "select",
+  { id: "R01", retirada: "2026-12-07", origen: "app/admin/page.tsx:1330", archivo: "app/admin/page.tsx", tabla: "usuarios", op: "select",
     columnas: "id,nombre,bateria_nivel,bateria_cargando,ultima_senal_at", filtros: [{ t: "in", col: "id", valor: choferes12 }], minFilas: () => 2 },
   { id: "R02", origen: "app/components/GestionVehiculosChofer.tsx:49", archivo: "app/components/GestionVehiculosChofer.tsx", tabla: "usuarios", op: "select",
     columnas: "vehiculo_activo_id", filtros: [{ t: "eq", col: "id", valor: (D) => D.ID.chofer1 }], single: true, minFilas: () => 1 },
-  { id: "R03", origen: "app/components/historial-chofer.tsx:68", archivo: "app/components/historial-chofer.tsx", tabla: "usuarios", op: "select",
+  { id: "R03", retirada: "2026-12-07", origen: "app/components/historial-chofer.tsx:68", archivo: "app/components/historial-chofer.tsx", tabla: "usuarios", op: "select",
     columnas: "id,nombre,telefono", filtros: [{ t: "in", col: "id", valor: clientes12 }], minFilas: () => 2 },
-  { id: "R04", origen: "app/components/historial-cliente.tsx:91", archivo: "app/components/historial-cliente.tsx", tabla: "usuarios", op: "select",
+  { id: "R04", retirada: "2026-12-07", origen: "app/components/historial-cliente.tsx:91", archivo: "app/components/historial-cliente.tsx", tabla: "usuarios", op: "select",
     columnas: "id,nombre,vehiculo,tipo_vehiculo", filtros: [{ t: "in", col: "id", valor: choferes12 }], minFilas: () => 2 },
   { id: "R05", origen: "app/panel-chofer/page.tsx:272", archivo: "app/panel-chofer/page.tsx", tabla: "usuarios", op: "select",
     columnas: "vehiculo_activo_id,categoria_legal", filtros: [{ t: "eq", col: "id", valor: (D) => D.ID.chofer1 }], single: true, minFilas: () => 1 },
   { id: "R06", origen: "app/panel-chofer/page.tsx:334", archivo: "app/panel-chofer/page.tsx", tabla: "usuarios", op: "select",
     columnas: "online,navegador_preferido,vehiculo_activo_id", filtros: [{ t: "eq", col: "id", valor: (D) => D.ID.chofer1 }], single: true, minFilas: () => 1 },
-  { id: "R07", origen: "app/panel-cliente/page.tsx:574", archivo: "app/panel-cliente/page.tsx", tabla: "usuarios", op: "select",
+  { id: "R07", retirada: "2026-12-07", origen: "app/panel-cliente/page.tsx:574", archivo: "app/panel-cliente/page.tsx", tabla: "usuarios", op: "select",
     columnas: "id,nombre,vehiculo,telefono,bateria_nivel,bateria_cargando,ultima_senal_at,online,vehiculo_activo_id", filtros: [{ t: "in", col: "id", valor: choferes12 }], minFilas: () => 2 },
   { id: "R08", origen: "app/viaje-activo/page.tsx:808", archivo: "app/viaje-activo/page.tsx", tabla: "usuarios", op: "select",
     columnas: "navegador_preferido", filtros: [{ t: "eq", col: "id", valor: (D) => D.ID.chofer1 }], single: true, minFilas: () => 1 },
@@ -72,3 +77,6 @@ export const CONSULTAS = Object.freeze([
   // feat/empresas-fase1: esas lecturas y la escritura de paradas pasaron a la API del servidor (sesión firmada),
   // y S1, S2, S4 y S6 les quitan todo acceso a la anon (docs/seguridad/07-PLAN-DESPLIEGUE-SEGURIDAD.md).
 ]);
+
+/** Consultas que el navegador TODAVÍA hace con la anon (sin las retiradas). */
+export const CONSULTAS_VIGENTES = Object.freeze(CONSULTAS.filter((q) => !q.retirada));

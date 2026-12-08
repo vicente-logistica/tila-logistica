@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { supabase } from "../lib/supabase";
+import { leerContrapartes } from "../lib/contrapartesCliente";
 import { leerParadas } from "../lib/paradasCliente";
 
 const LABELS = ["A", "B", "C", "D", "E", "F"];
@@ -85,20 +85,11 @@ export default function HistorialCliente() {
         setParadasPorViaje(mapa);
       }
 
-      const choferIds = [...new Set(data.filter((c: any) => c.chofer_id).map((c: any) => String(c.chofer_id)))];
-      if (choferIds.length > 0) {
-        const { data: dataChoferes } = await supabase
-          .from("usuarios").select("id, nombre, vehiculo, tipo_vehiculo").in("id", choferIds);
-        if (dataChoferes) {
-          const mapaChoferes: Record<string, any> = {};
-          data.forEach((c: any) => {
-            if (c.chofer_id) {
-              const chofer = dataChoferes.find((ch: any) => ch.id === c.chofer_id);
-              if (chofer) mapaChoferes[String(c.id)] = chofer;
-            }
-          });
-          setChoferesPorViaje(mapaChoferes);
-        }
+      // Nombre y vehículo del chofer: por el servidor con sesión firmada, solo de los viajes de este cliente.
+      const cargasConChofer = data.filter((c: any) => c.chofer_id).map((c: any) => c.id);
+      if (cargasConChofer.length > 0) {
+        const porCarga = await leerContrapartes(String(usuario.id), cargasConChofer);
+        if (porCarga) setChoferesPorViaje(porCarga);
       }
     }
     setCargando(false);
